@@ -1,4 +1,5 @@
 import { useId, useState, type FormEvent } from 'react';
+import DateField from './DateField';
 import {
   ENTRY_TAGS,
   EXPENSE_CATEGORIES,
@@ -123,7 +124,7 @@ export default function EntryForm({ customCategories, onSubmit, onCustomCategory
       <div className="row row-date-tag" style={{ marginBottom: 14 }}>
         <div className="field" style={{ marginBottom: 0 }}>
           <label htmlFor={`${uid}-date`}>日期</label>
-          <input id={`${uid}-date`} type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
+          <DateField id={`${uid}-date`} value={date} onChange={setDate} required />
         </div>
         <div className="field" style={{ marginBottom: 0 }}>
           <label htmlFor={`${uid}-tag`}>标签</label>

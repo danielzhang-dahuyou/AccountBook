@@ -14,6 +14,7 @@ import {
   type SubCycle,
 } from '../types';
 import Sheet from './Sheet';
+import DateField from './DateField';
 
 export interface SubDraft {
   name: string;
@@ -244,7 +245,7 @@ export default function SubscriptionPanel(props: Props) {
             </div>
             <div className="field">
               <label htmlFor="sub-due">下次扣费日</label>
-              <input id="sub-due" type="date" value={nextDue} onChange={(e) => setNextDue(e.target.value)} required />
+              <DateField id="sub-due" value={nextDue} onChange={setNextDue} required />
             </div>
           </div>
           <div className="field">
