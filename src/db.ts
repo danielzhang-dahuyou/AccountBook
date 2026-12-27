@@ -1,11 +1,23 @@
 import Dexie, { type Table } from 'dexie';
-import type { ConflictRecord, Entry, Settings, SyncMeta } from './types';
+import type {
+  ConflictRecord,
+  CustomCategory,
+  Entry,
+  LedgerConfig,
+  Settings,
+  Subscription,
+  SyncMeta,
+  UiPrefs,
+} from './types';
 
 class LedgerDB extends Dexie {
   entries!: Table<Entry, string>;
   settings!: Table<Settings, string>;
   meta!: Table<SyncMeta, string>;
   conflicts!: Table<ConflictRecord, string>;
+  categories!: Table<CustomCategory, string>;
+  subscriptions!: Table<Subscription, string>;
+  ui!: Table<UiPrefs, string>;
 
   constructor() {
     super('account-book');
@@ -14,6 +26,11 @@ class LedgerDB extends Dexie {
       settings: 'key',
       meta: 'key',
       conflicts: 'key, entryId, detectedAt',
+    });
+    this.version(2).stores({
+      categories: 'name, updatedAt, deleted',
+      subscriptions: 'id, nextDue, active, updatedAt, deleted',
+      ui: 'key',
     });
   }
 }
@@ -52,6 +69,34 @@ export async function getMeta(): Promise<SyncMeta> {
 export async function saveMeta(patch: Partial<Omit<SyncMeta, 'key'>>): Promise<void> {
   const prev = await getMeta();
   await db.meta.put({ ...prev, ...patch, key: 'main' });
+}
+
+export async function getUiPrefs(): Promise<UiPrefs> {
+  return (await db.ui.get('ui')) ?? { key: 'ui', fabPos: null, theme: 'auto' };
+}
+
+export async function saveUiPrefs(patch: Partial<Omit<UiPrefs, 'key'>>): Promise<UiPrefs> {
+  const prev = await getUiPrefs();
+  const next = { ...prev, ...patch, key: 'ui' as const };
+  await db.ui.put(next);
+  return next;
+}
+
+export async function getLedgerConfig(): Promise<LedgerConfig> {
+  const [categories, subscriptions] = await Promise.all([
+    db.categories.toArray(),
+    db.subscriptions.toArray(),
+  ]);
+  return { categories, subscriptions };
+}
+
+export async function applyRemoteConfig(config: LedgerConfig): Promise<void> {
+  await Promise.all([
+    db.categories.clear(),
+    db.subscriptions.clear(),
+  ]);
+  if (config.categories.length) await db.categories.bulkPut(config.categories);
+  if (config.subscriptions.length) await db.subscriptions.bulkPut(config.subscriptions);
 }
 
 export async function activeEntries(): Promise<Entry[]> {

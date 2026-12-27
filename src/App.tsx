@@ -1,9 +1,31 @@
-import { useCallback, useEffect, useState } from 'react';
-import { activeEntries, db, getSettings, saveSettings } from './db';
-import { formatMoney, newId, todayISO, type Entry, type Settings } from './types';
+import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
+import {
+  activeEntries,
+  db,
+  getLedgerConfig,
+  getSettings,
+  getUiPrefs,
+  saveSettings,
+  saveUiPrefs,
+} from './db';
+import {
+  EXPENSE_CATEGORIES,
+  INCOME_CATEGORIES,
+  allCategories,
+  newId,
+  todayISO,
+  type CustomCategory,
+  type Entry,
+  type Settings,
+  type Subscription,
+  type ThemeMode,
+  type UiPrefs,
+} from './types';
 import { mergeEntries } from './sync/merge';
+import { parseConfig } from './data/config';
 import { parseJSONL } from './data/jsonl';
 import { testConnection } from './sync/github';
+import { bookSubscriptionNow, processDueSubscriptions } from './sync/subscriptions';
 import {
   isStoragePersistent,
   runSync,
@@ -13,57 +35,132 @@ import {
 } from './sync/engine';
 import EntryForm, { type EntryDraft } from './components/EntryForm';
 import EntryList from './components/EntryList';
+import Dashboard from './components/Dashboard';
 import Summary from './components/Summary';
 import SettingsPanel from './components/SettingsPanel';
+import SubscriptionPanel, { type SubDraft } from './components/SubscriptionPanel';
+import CategoryManager from './components/CategoryManager';
+import DraggableFab from './components/DraggableFab';
+import Sheet from './components/Sheet';
+import {
+  IconChart,
+  IconDashboard,
+  IconList,
+  IconMoon,
+  IconRepeat,
+  IconSettings,
+  IconSun,
+} from './components/Icons';
 
-type Tab = 'entries' | 'stats' | 'settings';
+type View = 'dashboard' | 'entries' | 'subs' | 'stats' | 'settings';
+type SheetName = 'entry' | 'categories' | null;
+
+const NAV: Array<{ key: View; label: string; icon: () => ReactElement }> = [
+  { key: 'dashboard', label: '总览', icon: IconDashboard },
+  { key: 'entries', label: '明细', icon: IconList },
+  { key: 'subs', label: '订阅', icon: IconRepeat },
+  { key: 'stats', label: '统计', icon: IconChart },
+  { key: 'settings', label: '设置', icon: IconSettings },
+];
+
+const VIEW_TITLE: Record<View, string> = {
+  dashboard: '总览',
+  entries: '明细',
+  subs: '订阅',
+  stats: '统计与预算',
+  settings: '设置',
+};
 
 export default function App() {
+  const stageRef = useRef<HTMLDivElement>(null);
+  const toastTimer = useRef<number | undefined>(undefined);
   const [entries, setEntries] = useState<Entry[]>([]);
+  const [subs, setSubs] = useState<Subscription[]>([]);
+  const [customCats, setCustomCats] = useState<CustomCategory[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
+  const [uiPrefs, setUiPrefs] = useState<UiPrefs>({ key: 'ui', fabPos: null, theme: 'auto' });
   const [syncState, setSyncState] = useState<SyncState>({
     status: 'idle',
     message: '',
     lastSyncAt: 0,
     pending: false,
   });
-  const [tab, setTab] = useState<Tab>('entries');
+  const [view, setView] = useState<View>('dashboard');
+  const [sheet, setSheet] = useState<SheetName>(null);
   const [persistent, setPersistent] = useState(false);
   const [conflictCount, setConflictCount] = useState(0);
+  const [toastMsg, setToastMsg] = useState('');
+
+  const showToast = useCallback((msg: string) => {
+    setToastMsg(msg);
+    window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToastMsg(''), 2400);
+  }, []);
 
   const refresh = useCallback(async () => {
-    const [list, cfg, conflicts, isPersistent] = await Promise.all([
+    const [list, cfg, conflicts, isPersistent, prefs, ledgerConfig] = await Promise.all([
       activeEntries(),
       getSettings(),
       db.conflicts.count(),
       isStoragePersistent(),
+      getUiPrefs(),
+      getLedgerConfig(),
     ]);
     setEntries(list);
     setSettings(cfg ?? null);
     setConflictCount(conflicts);
     setPersistent(isPersistent);
+    setUiPrefs(prefs);
+    setSubs(ledgerConfig.subscriptions);
+    setCustomCats(ledgerConfig.categories);
   }, []);
 
   useEffect(() => {
-    void refresh();
-    return subscribeSync((next) => {
+    document.documentElement.dataset.theme = uiPrefs.theme;
+  }, [uiPrefs.theme]);
+
+  useEffect(() => {
+    const unsubscribe = subscribeSync((next) => {
       setSyncState(next);
       if (next.status === 'success' || next.status === 'error') void refresh();
     });
-  }, [refresh]);
+    void (async () => {
+      await refresh();
+      const count = await processDueSubscriptions();
+      if (count > 0) {
+        await refresh();
+        scheduleSync(800);
+        showToast(`已自动记入 ${count} 笔到期订阅`);
+      }
+    })();
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      void processDueSubscriptions().then((count) => {
+        if (count > 0) {
+          void refresh();
+          scheduleSync(800);
+          showToast(`已自动补记 ${count} 笔到期订阅`);
+        }
+      });
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      unsubscribe();
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [refresh, showToast]);
 
   async function addEntry(draft: EntryDraft) {
     const cfg = await getSettings();
     const now = Date.now();
-    const entry: Entry = {
+    await db.entries.put({
       id: newId(),
       ...draft,
       createdAt: now,
       updatedAt: now,
       deleted: 0,
       deviceId: cfg?.deviceId ?? 'device',
-    };
-    await db.entries.put(entry);
+    });
     await refresh();
     scheduleSync();
   }
@@ -74,6 +171,106 @@ export default function App() {
     await db.entries.put({ ...existing, deleted: 1, updatedAt: Date.now() });
     await refresh();
     scheduleSync();
+  }
+
+  async function createCategory(name: string, color: string) {
+    const trimmed = name.trim().slice(0, 6);
+    if (!trimmed) throw new Error('请输入分类名称');
+    const base: string[] = [...EXPENSE_CATEGORIES, ...INCOME_CATEGORIES];
+    if (base.includes(trimmed) || customCats.some((c) => c.name === trimmed && c.deleted === 0)) {
+      throw new Error('已有同名分类');
+    }
+    await db.categories.put({ name: trimmed, color, updatedAt: Date.now(), deleted: 0 });
+    await refresh();
+    scheduleSync(600);
+    showToast(`已创建分类「${trimmed}」`);
+  }
+
+  async function renameCategory(oldName: string, newName: string) {
+    const trimmed = newName.trim().slice(0, 6);
+    if (!trimmed || trimmed === oldName) return;
+    const base: string[] = [...EXPENSE_CATEGORIES, ...INCOME_CATEGORIES];
+    if (base.includes(trimmed) || customCats.some((c) => c.name === trimmed && c.deleted === 0)) {
+      throw new Error('已有同名分类');
+    }
+    const prev = customCats.find((c) => c.name === oldName);
+    if (!prev) return;
+    const now = Date.now();
+    await db.categories.bulkPut([
+      { ...prev, deleted: 1, updatedAt: now },
+      { name: trimmed, color: prev.color, updatedAt: now, deleted: 0 },
+    ]);
+    await refresh();
+    scheduleSync(600);
+  }
+
+  async function deleteCategory(name: string) {
+    const prev = customCats.find((c) => c.name === name);
+    if (!prev) return;
+    await db.categories.put({ ...prev, deleted: 1, updatedAt: Date.now() });
+    await refresh();
+    scheduleSync(600);
+  }
+
+  async function createSubscription(draft: SubDraft) {
+    const now = Date.now();
+    await db.subscriptions.put({
+      id: newId(),
+      ...draft,
+      active: true,
+      createdAt: now,
+      updatedAt: now,
+      deleted: 0,
+    });
+    await refresh();
+    scheduleSync(600);
+    showToast('订阅已创建，到期会自动记账');
+  }
+
+  async function updateSubscription(id: string, draft: SubDraft) {
+    const prev = await db.subscriptions.get(id);
+    if (!prev) return;
+    await db.subscriptions.put({ ...prev, ...draft, updatedAt: Date.now() });
+    await refresh();
+    scheduleSync(600);
+    showToast('订阅已更新');
+  }
+
+  async function toggleSubscription(id: string) {
+    const prev = await db.subscriptions.get(id);
+    if (!prev) return;
+    await db.subscriptions.put({ ...prev, active: !prev.active, updatedAt: Date.now() });
+    await refresh();
+    scheduleSync(600);
+  }
+
+  async function deleteSubscription(id: string) {
+    const prev = await db.subscriptions.get(id);
+    if (!prev) return;
+    await db.subscriptions.put({ ...prev, deleted: 1, updatedAt: Date.now() });
+    await refresh();
+    scheduleSync(600);
+  }
+
+  async function bookNow(id: string) {
+    const sub = subs.find((s) => s.id === id);
+    if (!sub) return;
+    const ok = await bookSubscriptionNow(sub);
+    await refresh();
+    scheduleSync(600);
+    showToast(ok ? '已记入本月账单（到期日不变，不会重复）' : '本月已计入过该订阅');
+  }
+
+  async function bookDue() {
+    const count = await processDueSubscriptions();
+    await refresh();
+    scheduleSync(600);
+    showToast(count ? `已补记 ${count} 笔到期订阅` : '没有待补记的到期订阅');
+  }
+
+  async function updateUi(patch: Partial<Omit<UiPrefs, 'key'>>) {
+    const next = await saveUiPrefs(patch);
+    setUiPrefs(next);
   }
 
   async function handleSaveSettings(patch: Partial<Omit<Settings, 'key'>>) {
@@ -89,7 +286,13 @@ export default function App() {
   }
 
   async function handleExport() {
-    const text = JSON.stringify(entries, null, 2);
+    const payload = {
+      version: 2,
+      exportedAt: new Date().toISOString(),
+      entries,
+      config: { categories: customCats, subscriptions: subs },
+    };
+    const text = JSON.stringify(payload, null, 2);
     const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
     const a = document.createElement('a');
     a.href = url;
@@ -101,19 +304,32 @@ export default function App() {
   async function handleImport(file: File) {
     const text = await file.text();
     let imported: Entry[];
+    let categories: CustomCategory[] = [];
+    let subscriptions: Subscription[] = [];
     try {
       const parsed: unknown = JSON.parse(text);
-      if (!Array.isArray(parsed)) throw new Error('格式不正确');
-      imported = parseJSONL(parsed.map((x) => JSON.stringify(x)).join('\n'));
+      if (Array.isArray(parsed)) {
+        imported = parseJSONL(parsed.map((x) => JSON.stringify(x)).join('\n'));
+      } else if (parsed && typeof parsed === 'object') {
+        const obj = parsed as { entries?: unknown; config?: unknown };
+        if (!Array.isArray(obj.entries)) throw new Error('格式不正确');
+        imported = parseJSONL(obj.entries.map((x) => JSON.stringify(x)).join('\n'));
+        const cfg = parseConfig(JSON.stringify(obj.config ?? {}));
+        categories = cfg.categories;
+        subscriptions = cfg.subscriptions;
+      } else {
+        throw new Error('格式不正确');
+      }
       if (!imported.length) throw new Error('空文件或格式不正确');
     } catch {
-      const rows = parseJSONL(text);
-      if (!rows.length) throw new Error('无法识别的 JSON 文件');
-      imported = rows;
+      imported = parseJSONL(text);
+      if (!imported.length) throw new Error('无法识别的 JSON 文件');
     }
     const local = await db.entries.toArray();
     const result = mergeEntries(local, imported);
     await db.entries.bulkPut(result.merged);
+    if (categories.length) await db.categories.bulkPut(categories);
+    if (subscriptions.length) await db.subscriptions.bulkPut(subscriptions);
     await refresh();
     scheduleSync(300);
     window.alert(`已导入，合并后共 ${result.merged.filter((e) => e.deleted === 0).length} 条账单`);
@@ -126,70 +342,202 @@ export default function App() {
   }
 
   const month = todayISO().slice(0, 7);
-  const monthEntries = entries.filter((e) => e.date.startsWith(month));
-  const expense = monthEntries.filter((e) => e.type === 'expense').reduce((s, e) => s + e.amountCents, 0);
-  const income = monthEntries.filter((e) => e.type === 'income').reduce((s, e) => s + e.amountCents, 0);
+  const categories = allCategories(customCats);
+  const activeCustom = customCats.filter((c) => c.deleted === 0);
+  const pillClass = `pill ${syncState.status === 'error' ? 'error' : syncState.pending ? 'pending' : ''}`;
+  const syncLabel = syncState.pending
+    ? '待同步'
+    : syncState.status === 'syncing'
+      ? '同步中…'
+      : syncState.status === 'error'
+        ? '同步失败'
+        : syncState.message || (settings?.token ? '已同步' : '未配置同步');
+
+  function navigate(next: View) {
+    setView(next);
+    stageRef.current?.querySelector('.main')?.scrollTo({ top: 0 });
+    window.scrollTo({ top: 0 });
+  }
 
   return (
-    <div className="app">
-      <header className="header">
-        <h1>记账本</h1>
-        <button
-          type="button"
-          className={`sync-pill ${syncState.status}`}
-          onClick={() => void runSync()}
-          title="点击立即同步"
-        >
-          <span className="dot" />
-          {syncState.pending
-            ? '待同步'
-            : syncState.status === 'syncing'
-              ? '同步中'
-              : syncState.status === 'error'
-                ? '同步失败'
-                : syncState.message || (settings?.token ? '已就绪' : '未配置同步')}
-        </button>
-      </header>
+    <div className="stage" ref={stageRef}>
+      <div className="app">
+        <aside className="sidebar">
+          <div className="brand">记账本<small>Local-first · 私有同步</small></div>
+          {NAV.map(({ key, label, icon: Icon }) => (
+            <button
+              key={key}
+              type="button"
+              className={`nav-btn${view === key ? ' active' : ''}`}
+              onClick={() => navigate(key)}
+            >
+              <Icon />{label === '统计' ? '统计与预算' : label}
+            </button>
+          ))}
+          <div className="side-foot">
+            <div style={{ color: 'var(--brand)', fontWeight: 600, marginBottom: 6 }}>
+              {settings?.token ? '私有备份已连接' : '尚未配置备份'}
+            </div>
+            {settings?.repo || 'AccountBook-Vault'}<br />
+            本机 IndexedDB 为主数据<br />
+            {syncState.lastSyncAt
+              ? `最后同步：${new Date(syncState.lastSyncAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`
+              : '尚未同步'}
+          </div>
+        </aside>
 
-      <div className="card overview">
-        <div><div className="label">本月支出</div><div className="value expense">{formatMoney(expense)}</div></div>
-        <div><div className="label">本月收入</div><div className="value income">{formatMoney(income)}</div></div>
-        <div><div className="label">本月结余</div><div className="value">{formatMoney(income - expense)}</div></div>
+        <main className="main">
+          <header className="topbar">
+            <div>
+              <div className="kicker">{Number(month.slice(5))} 月 · {new Date().getDate()} 日</div>
+              <h1>{VIEW_TITLE[view]}</h1>
+            </div>
+            <div className="top-actions">
+              <button type="button" className={pillClass} onClick={() => void runSync()} title="点击立即同步">
+                <span className="dot" />{syncLabel}
+              </button>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="切换主题"
+                onClick={() => void updateUi({ theme: uiPrefs.theme === 'dark' ? 'light' : 'dark' })}
+              >
+                {uiPrefs.theme === 'dark' ? <IconSun /> : <IconMoon />}
+              </button>
+            </div>
+          </header>
+
+          <section className={`view${view === 'dashboard' ? ' on' : ''}`}>
+            <Dashboard
+              entries={entries}
+              subs={subs}
+              customCategories={activeCustom}
+              month={month}
+              onNav={(v) => navigate(v as View)}
+            />
+            <div className="card quick-panel">
+              <div className="card-h">
+                <h2>快速记一笔</h2>
+                <span className="hint" style={{ margin: 0 }}>自动备份</span>
+              </div>
+              <EntryForm
+                customCategories={activeCustom}
+                onSubmit={addEntry}
+                onCustomCategory={() => setSheet('categories')}
+                onSaved={() => showToast('已保存并自动备份')}
+              />
+            </div>
+          </section>
+
+          <section className={`view${view === 'entries' ? ' on' : ''}`}>
+            <EntryList
+              entries={entries}
+              customCategories={activeCustom}
+              onDelete={(id) => void deleteEntry(id)}
+              onManageCategories={() => setSheet('categories')}
+            />
+          </section>
+
+          <section className={`view${view === 'subs' ? ' on' : ''}`}>
+            <SubscriptionPanel
+              subs={subs}
+              entries={entries}
+              customCategories={activeCustom}
+              categories={categories}
+              onCreate={createSubscription}
+              onUpdate={updateSubscription}
+              onDelete={deleteSubscription}
+              onToggle={toggleSubscription}
+              onBookNow={bookNow}
+              onBookDue={bookDue}
+            />
+          </section>
+
+          <section className={`view${view === 'stats' ? ' on' : ''}`}>
+            <Summary entries={entries} customCategories={activeCustom} month={month} />
+          </section>
+
+          <section className={`view${view === 'settings' ? ' on' : ''}`}>
+            <SettingsPanel
+              settings={settings}
+              syncState={syncState}
+              persistent={persistent}
+              entryCount={entries.length}
+              conflictCount={conflictCount}
+              customCategoryCount={activeCustom.length}
+              theme={uiPrefs.theme}
+              onSave={handleSaveSettings}
+              onTest={handleTestConnection}
+              onSync={() => void runSync()}
+              onExport={() => void handleExport()}
+              onImport={handleImport}
+              onClearLocal={handleClearLocal}
+              onThemeChange={(theme: ThemeMode) => void updateUi({ theme })}
+              onManageCategories={() => setSheet('categories')}
+              onResetFab={() => {
+                void updateUi({ fabPos: null });
+                showToast('加号已恢复默认位置');
+              }}
+            />
+          </section>
+        </main>
+
+        <nav className="tabbar">
+          <div className="tabbar-inner">
+            {NAV.map(({ key, label, icon: Icon }) => (
+              <button
+                key={key}
+                type="button"
+                className={view === key ? 'active' : ''}
+                onClick={() => navigate(key)}
+              >
+                <Icon />{label}
+              </button>
+            ))}
+          </div>
+        </nav>
+
+        <DraggableFab
+          stageRef={stageRef}
+          pos={uiPrefs.fabPos}
+          onMove={(fabPos) => void updateUi({ fabPos })}
+          onReset={() => {
+            void updateUi({ fabPos: null });
+            showToast('加号已恢复默认位置');
+          }}
+          onClick={() => setSheet('entry')}
+        />
       </div>
 
-      {tab === 'entries' && (
-        <>
-          <EntryForm onSubmit={addEntry} />
-          <div className="section-title">账单明细</div>
-          <EntryList entries={entries} onDelete={(id) => void deleteEntry(id)} />
-        </>
-      )}
+      <Sheet
+        open={sheet !== null}
+        onClose={() => setSheet(null)}
+        title={sheet === 'categories' ? '分类管理' : '记一笔'}
+        action={
+          sheet === 'categories' ? (
+            <button type="button" className="link" onClick={() => setSheet(null)}>完成</button>
+          ) : undefined
+        }
+      >
+        {sheet === 'categories' ? (
+          <CategoryManager
+            custom={activeCustom}
+            onCreate={createCategory}
+            onRename={renameCategory}
+            onDelete={deleteCategory}
+            onClose={() => setSheet(null)}
+          />
+        ) : (
+          <EntryForm
+            customCategories={activeCustom}
+            onSubmit={addEntry}
+            onCustomCategory={() => setSheet('categories')}
+            onSaved={() => { setSheet(null); showToast('已保存并自动备份'); }}
+          />
+        )}
+      </Sheet>
 
-      {tab === 'stats' && <Summary entries={entries} />}
-
-      {tab === 'settings' && (
-        <SettingsPanel
-          settings={settings}
-          syncState={syncState}
-          persistent={persistent}
-          entryCount={entries.length}
-          conflictCount={conflictCount}
-          onSave={handleSaveSettings}
-          onTest={handleTestConnection}
-          onSync={() => void runSync()}
-          onExport={() => void handleExport()}
-          onImport={handleImport}
-          onClearLocal={handleClearLocal}
-        />
-      )}
-
-      <nav className="tabbar">
-        <div className="tabbar-inner">
-          <button type="button" className={tab === 'entries' ? 'active' : ''} onClick={() => setTab('entries')}>明细</button>
-          <button type="button" className={tab === 'stats' ? 'active' : ''} onClick={() => setTab('stats')}>统计</button>
-          <button type="button" className={tab === 'settings' ? 'active' : ''} onClick={() => setTab('settings')}>设置</button>
-        </div>
-      </nav>
+      <div className={`toast${toastMsg ? ' on' : ''}`}>{toastMsg}</div>
     </div>
   );
 }

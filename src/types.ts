@@ -1,4 +1,6 @@
 export type EntryType = 'expense' | 'income';
+export type SubCycle = 'month' | 'quarter' | 'year';
+export type ThemeMode = 'auto' | 'light' | 'dark';
 
 export interface Entry {
   id: string;
@@ -11,6 +13,34 @@ export interface Entry {
   updatedAt: number;
   deleted: 0 | 1;
   deviceId: string;
+  tag?: string;
+  subscriptionId?: string;
+}
+
+export interface CustomCategory {
+  name: string;
+  color: string;
+  updatedAt: number;
+  deleted: 0 | 1;
+}
+
+export interface Subscription {
+  id: string;
+  name: string;
+  amountCents: number;
+  cycle: SubCycle;
+  category: string;
+  nextDue: string;
+  active: boolean;
+  note: string;
+  createdAt: number;
+  updatedAt: number;
+  deleted: 0 | 1;
+}
+
+export interface LedgerConfig {
+  categories: CustomCategory[];
+  subscriptions: Subscription[];
 }
 
 export interface Settings {
@@ -21,6 +51,12 @@ export interface Settings {
   token: string;
   deviceId: string;
   autoSync: boolean;
+}
+
+export interface UiPrefs {
+  key: 'ui';
+  fabPos: { x: number; y: number } | null;
+  theme: ThemeMode;
 }
 
 export interface SyncMeta {
@@ -46,6 +82,58 @@ export const EXPENSE_CATEGORIES = [
 export const INCOME_CATEGORIES = [
   '工资', '奖金', '兼职', '理财', '报销', '红包', '其他',
 ] as const;
+
+export const ENTRY_TAGS = ['', '必需', '报销', '临时'] as const;
+
+export const CATEGORY_PALETTE = [
+  '#3d5aa6', '#c85a44', '#7a5ba8', '#c98a2e', '#4f7f96',
+  '#b5657c', '#6b7f5e', '#8d7355', '#5a6288', '#a06a4a',
+] as const;
+
+export const DEFAULT_CATEGORY_COLORS: Record<string, string> = Object.fromEntries(
+  [...EXPENSE_CATEGORIES, ...INCOME_CATEGORIES].map((c, i) => [
+    c,
+    CATEGORY_PALETTE[i % CATEGORY_PALETTE.length],
+  ]),
+);
+
+export function categoryColor(name: string, custom: CustomCategory[] = []): string {
+  return (
+    DEFAULT_CATEGORY_COLORS[name] ??
+    custom.find((c) => c.name === name && c.deleted === 0)?.color ??
+    '#999ba8'
+  );
+}
+
+export function allCategories(custom: CustomCategory[], type?: EntryType): string[] {
+  const base = type === 'income' ? INCOME_CATEGORIES : type === 'expense' ? EXPENSE_CATEGORIES : [...EXPENSE_CATEGORIES, ...INCOME_CATEGORIES];
+  const extras = custom.filter((c) => c.deleted === 0).map((c) => c.name);
+  return [...new Set([...base, ...extras])];
+}
+
+export function cycleMonths(cycle: SubCycle): number {
+  return cycle === 'year' ? 12 : cycle === 'quarter' ? 3 : 1;
+}
+
+export function cycleLabel(cycle: SubCycle): string {
+  return cycle === 'year' ? '每年' : cycle === 'quarter' ? '每季' : '每月';
+}
+
+export function addMonths(dateStr: string, months: number): string {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const total = m - 1 + months;
+  const ny = y + Math.floor(total / 12);
+  const nm = ((total % 12) + 12) % 12 + 1;
+  const maxDay = new Date(ny, nm, 0).getDate();
+  return `${ny}-${String(nm).padStart(2, '0')}-${String(Math.min(d, maxDay)).padStart(2, '0')}`;
+}
+
+export function daysBetween(fromISO: string, toISO: string): number {
+  return Math.round(
+    (new Date(`${toISO}T00:00:00`).getTime() - new Date(`${fromISO}T00:00:00`).getTime()) /
+      86400000,
+  );
+}
 
 export function newId(): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();

@@ -20,8 +20,8 @@ export default defineConfig({
         display: 'standalone',
         orientation: 'portrait',
         lang: 'zh-CN',
-        theme_color: '#2563eb',
-        background_color: '#f5f7fb',
+        theme_color: '#3d5aa6',
+        background_color: '#f5f4f1',
         icons: [
           {
             src: 'icons/icon-192.png',

@@ -1,5 +1,6 @@
 import type { Entry, Settings } from '../types';
-import { db, saveMeta } from '../db';
+import { applyRemoteConfig, db, getLedgerConfig, saveMeta } from '../db';
+import { isEmptyConfig, mergeConfig, parseConfig, serializeConfig } from '../data/config';
 import { groupByMonth, parseJSONL, serializeEntries } from '../data/jsonl';
 import { mergeEntries } from './merge';
 
@@ -142,21 +143,33 @@ export async function syncWithVault(settings: Settings): Promise<SyncResult> {
         .map((item) => [item.path, item.sha]),
     );
 
+    const configPath = 'meta/config.json';
+    const configSha = tree.tree.find((item) => item.path === configPath && item.type === 'blob')?.sha;
+
     const local = await db.entries.toArray();
 
     // 个人账本按月分片，文件数极少；每次全量读取远端月份文件，
     // 才能精确判断哪些月份真正有变化，避免产生无意义的空提交。
-    const filesToFetch = [...dataFiles.entries()];
+    const filesToFetch = [...dataFiles.entries(), ...(configSha ? [[configPath, configSha] as [string, string]] : [])];
     const remoteRows = await mapLimit(filesToFetch, 6, async ([path, sha]) => {
       const blob = await request<{ content: string; encoding: string }>(
         `${repoPath}/git/blobs/${sha}`,
         settings.token,
       );
       const text = blob.encoding === 'base64' ? decodeBase64Utf8(blob.content) : blob.content;
-      return { path, sha, text, entries: parseJSONL(text) };
+      return { path, sha, text };
     });
 
-    const allRemote: Entry[] = remoteRows.flatMap((row) => row.entries);
+    const configRow = remoteRows.find((r) => r.path === configPath);
+    const remoteConfig = parseConfig(configRow?.text ?? '');
+    const configResult = mergeConfig(await getLedgerConfig(), remoteConfig);
+    if (configResult.changedLocally) {
+      await applyRemoteConfig(configResult.merged);
+    }
+
+    const allRemote: Entry[] = remoteRows
+      .filter((r) => r.path !== configPath)
+      .flatMap((row) => parseJSONL(row.text));
     const result = mergeEntries(local, allRemote);
 
     if (result.newConflicts.length) {
@@ -209,10 +222,27 @@ export async function syncWithVault(settings: Settings): Promise<SyncResult> {
       pushedFiles.push(path);
     }
 
-    const nextBlobSha = Object.fromEntries(dataFiles);
+    const nextConfigText = serializeConfig(configResult.merged);
+    if (
+      (configRow === undefined && !isEmptyConfig(configResult.merged)) ||
+      (configRow !== undefined && configRow.text !== nextConfigText)
+    ) {
+      treeUpdates.push({
+        path: configPath,
+        mode: '100644',
+        type: 'blob',
+        content: encodeUtf8Base64(nextConfigText),
+      });
+      pushedFiles.push(configPath);
+    }
+
+    const nextBlobSha = Object.fromEntries([
+      ...dataFiles,
+      ...(configSha ? [[configPath, configSha] as [string, string]] : []),
+    ]);
 
     if (treeUpdates.length === 0) {
-      await saveMeta({ lastSyncAt: Date.now(), blobSha: Object.fromEntries(dataFiles), lastError: '' });
+      await saveMeta({ lastSyncAt: Date.now(), blobSha: nextBlobSha, lastError: '' });
       return {
         pulledFiles: filesToFetch.length,
         pushedFiles: [],

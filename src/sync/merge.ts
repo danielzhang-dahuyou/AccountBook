@@ -7,7 +7,7 @@ export interface MergeResult {
 }
 
 function contentSignature(e: Entry): string {
-  return `${e.date}|${e.amountCents}|${e.type}|${e.category}|${e.note}|${e.deleted}`;
+  return `${e.date}|${e.amountCents}|${e.type}|${e.category}|${e.note}|${e.tag ?? ''}|${e.subscriptionId ?? ''}|${e.deleted}`;
 }
 
 function pickWinner(a: Entry, b: Entry): Entry {

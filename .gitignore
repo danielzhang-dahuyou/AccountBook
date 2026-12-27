@@ -8,3 +8,4 @@ dev-dist/
 !.env.example
 /data/
 .workbuddy/
+preview/

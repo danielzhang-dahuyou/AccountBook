@@ -32,6 +32,10 @@ export function parseJSONL(text: string): Entry[] {
           updatedAt: value.updatedAt,
           deleted: value.deleted === 1 ? 1 : 0,
           deviceId: typeof value.deviceId === 'string' ? value.deviceId : 'unknown',
+          ...(typeof value.tag === 'string' && value.tag ? { tag: value.tag } : {}),
+          ...(typeof value.subscriptionId === 'string' && value.subscriptionId
+            ? { subscriptionId: value.subscriptionId }
+            : {}),
         });
       }
     } catch {

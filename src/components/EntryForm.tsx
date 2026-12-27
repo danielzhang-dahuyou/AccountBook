@@ -1,9 +1,12 @@
-import { useState, type FormEvent } from 'react';
+import { useId, useState, type FormEvent } from 'react';
 import {
+  ENTRY_TAGS,
   EXPENSE_CATEGORIES,
   INCOME_CATEGORIES,
+  categoryColor,
   parseYuanToCents,
   todayISO,
+  type CustomCategory,
   type EntryType,
 } from '../types';
 
@@ -13,18 +16,31 @@ export interface EntryDraft {
   category: string;
   date: string;
   note: string;
+  tag: string;
 }
 
-export default function EntryForm({ onSubmit }: { onSubmit: (draft: EntryDraft) => Promise<void> }) {
+interface Props {
+  customCategories: CustomCategory[];
+  onSubmit: (draft: EntryDraft) => Promise<void>;
+  onCustomCategory: () => void;
+  onSaved?: () => void;
+}
+
+export default function EntryForm({ customCategories, onSubmit, onCustomCategory, onSaved }: Props) {
+  const uid = useId();
   const [type, setType] = useState<EntryType>('expense');
   const [amount, setAmount] = useState('');
   const [category, setCategory] = useState<string>(EXPENSE_CATEGORIES[0]);
   const [date, setDate] = useState(todayISO());
+  const [tag, setTag] = useState('');
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
-  const categories = type === 'expense' ? EXPENSE_CATEGORIES : INCOME_CATEGORIES;
+  const categories =
+    type === 'expense'
+      ? [...EXPENSE_CATEGORIES, ...customCategories.filter((c) => c.deleted === 0).map((c) => c.name)]
+      : [...INCOME_CATEGORIES, ...customCategories.filter((c) => c.deleted === 0).map((c) => c.name)];
 
   function switchType(next: EntryType) {
     setType(next);
@@ -44,20 +60,25 @@ export default function EntryForm({ onSubmit }: { onSubmit: (draft: EntryDraft) 
       await onSubmit({
         amountCents: cents,
         type,
-        category: categories.includes(category as never) ? category : categories[0],
+        category: categories.includes(category) ? category : categories[0],
         date,
         note: note.trim(),
+        tag,
       });
       setAmount('');
       setNote('');
+      setTag('');
+      onSaved?.();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '保存失败');
     } finally {
       setSaving(false);
     }
   }
 
   return (
-    <form className="card" onSubmit={handleSubmit}>
-      <div className="segmented">
+    <form onSubmit={handleSubmit}>
+      <div className="seg">
         <button type="button" className={type === 'expense' ? 'active' : ''} onClick={() => switchType('expense')}>
           支出
         </button>
@@ -66,55 +87,68 @@ export default function EntryForm({ onSubmit }: { onSubmit: (draft: EntryDraft) 
         </button>
       </div>
 
-      <div className="field">
-        <label htmlFor="amount">金额（元）</label>
-        <input
-          id="amount"
-          className="amount-input"
-          inputMode="decimal"
-          placeholder="0.00"
-          value={amount}
-          onChange={(e) => setAmount(e.target.value)}
-          autoComplete="off"
-        />
-      </div>
+      <input
+        className="amt-big num"
+        inputMode="decimal"
+        aria-label="金额"
+        placeholder="¥ 0.00"
+        value={amount}
+        onChange={(e) => setAmount(e.target.value)}
+        autoComplete="off"
+      />
 
-      <div className="field">
-        <label>分类</label>
-        <div className="chips">
-          {categories.map((item) => (
+      <div className="cat-grid">
+        {categories.map((item) => {
+          const c = categoryColor(item, customCategories);
+          return (
             <button
               type="button"
               key={item}
-              className={`chip ${category === item ? 'active' : ''}`}
+              className={`cat-item${category === item ? ' active' : ''}`}
               onClick={() => setCategory(item)}
             >
-              {item}
+              <span className="cico" style={category === item ? undefined : { background: `${c}1f`, color: c }}>
+                {item.slice(0, 1)}
+              </span>
+              <span>{item}</span>
             </button>
-          ))}
+          );
+        })}
+        <button type="button" className="cat-item add" onClick={onCustomCategory}>
+          <span className="cico">＋</span>
+          <span>自定义</span>
+        </button>
+      </div>
+
+      <div className="row" style={{ marginBottom: 14 }}>
+        <div className="field" style={{ marginBottom: 0 }}>
+          <label htmlFor={`${uid}-date`}>日期</label>
+          <input id={`${uid}-date`} type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
+        </div>
+        <div className="field" style={{ marginBottom: 0 }}>
+          <label htmlFor={`${uid}-tag`}>标签</label>
+          <select id={`${uid}-tag`} value={tag} onChange={(e) => setTag(e.target.value)}>
+            {ENTRY_TAGS.map((t) => (
+              <option key={t} value={t}>{t || '无'}</option>
+            ))}
+          </select>
         </div>
       </div>
 
-      <div className="row">
-        <div className="field">
-          <label htmlFor="date">日期</label>
-          <input id="date" type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
-        </div>
-        <div className="field">
-          <label htmlFor="note">备注</label>
-          <input
-            id="note"
-            placeholder="选填"
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            maxLength={80}
-          />
-        </div>
+      <div className="field">
+        <label htmlFor={`${uid}-note`}>备注</label>
+        <input
+          id={`${uid}-note`}
+          placeholder="选填，例如 午餐 / 地铁"
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          maxLength={80}
+        />
       </div>
 
       {error && <p className="error-text">{error}</p>}
-      <button className="primary" type="submit" disabled={saving}>
-        {saving ? '保存中…' : '记一笔'}
+      <button className="btn primary" type="submit" disabled={saving} style={{ width: '100%', padding: 13 }}>
+        {saving ? '保存中…' : '保存并自动备份'}
       </button>
     </form>
   );
