@@ -253,14 +253,16 @@ svg.i { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-widt
 .btn.danger { color: var(--expense); border: 1px solid var(--expense); background: var(--surface); }
 .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
 .actions .btn { flex: 1; text-align: center; }
-.field { margin-bottom: 12px; }
+.field { margin-bottom: 12px; min-width: 0; }
 .field label { display: block; font-size: 11px; color: var(--ink-2); margin-bottom: 5px; }
 .field input, .field select {
-  width: 100%; background: var(--surface-alt); border: 1px solid var(--line);
-  border-radius: var(--r-sm); padding: 9px 10px; outline: none;
+  width: 100%; min-width: 0; height: 42px; box-sizing: border-box;
+  background: var(--surface-alt); border: 1px solid var(--line);
+  border-radius: var(--r-sm); padding: 0 10px; outline: none;
+  line-height: 1.3;
 }
 .field input:focus, .field select:focus { border-color: var(--brand); }
-.row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
 .switch-row { display: flex; align-items: center; justify-content: space-between; font-size: 13px; padding: 8px 0; }
 .switch-row input { width: 20px; height: 20px; accent-color: var(--brand); }
 .empty { text-align: center; color: var(--ink-2); padding: 28px 12px; font-size: 13px; }
@@ -295,6 +297,8 @@ svg.i { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-widt
   .fab svg { width: 26px; height: 26px; stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round; pointer-events: none; }
   .fab.dragging { transform: scale(1.08); box-shadow: 0 16px 32px rgba(61, 90, 166, .42); cursor: grabbing; }
   .chips { padding-bottom: 2px; }
+  /* 手机端 input[type=date] 有原生最小宽度，两列并排会挤爆/重叠；改为单列全宽 */
+  .row { grid-template-columns: minmax(0, 1fr); }
 }
 
 @media (max-width: 759px) {
