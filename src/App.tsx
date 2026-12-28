@@ -381,6 +381,7 @@ export default function App() {
         : syncState.message || (settings?.token ? '已同步' : '未配置同步');
 
   function navigate(next: View) {
+    setSheet(null);
     setView(next);
     stageRef.current?.querySelector('.main')?.scrollTo({ top: 0 });
     window.scrollTo({ top: 0 });

@@ -57,7 +57,6 @@ export default function CategoryManager({ custom, onCreate, onRename, onDelete, 
             placeholder="例如 宠物、咖啡、订阅"
             onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') void handleCreate(); }}
-            autoFocus
           />
         </div>
         <div className="field">

@@ -238,7 +238,7 @@ export default function SubscriptionPanel(props: Props) {
         <form onSubmit={handleSubmit}>
           <div className="field">
             <label htmlFor="sub-name">订阅名称</label>
-            <input id="sub-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="例如 Netflix、iCloud+、视频会员" maxLength={40} autoFocus />
+            <input id="sub-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="例如 Netflix、iCloud+、视频会员" maxLength={40} />
           </div>
           <div className="row">
             <div className="field">

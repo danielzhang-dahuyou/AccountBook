@@ -66,16 +66,29 @@ export function DonutChart({
   const segs = arr.map(([cat, v]) => {
     const len = total ? (v / total) * 100 : 0;
     const c = categoryColor(cat, customCategories);
-    const s = `<circle cx="66" cy="66" r="48" fill="none" stroke="${c}" stroke-width="18" stroke-dasharray="${len} ${100 - len}" stroke-dashoffset="${-offset}" transform="rotate(-90 66 66)" />`;
+    const dashOffset = -offset;
     offset += len;
-    return s;
-  }).join('');
+    return (
+      <circle
+        key={cat}
+        cx="66"
+        cy="66"
+        r="48"
+        fill="none"
+        stroke={c}
+        strokeWidth="18"
+        strokeDasharray={`${len} ${100 - len}`}
+        strokeDashoffset={dashOffset}
+        transform="rotate(-90 66 66)"
+      />
+    );
+  });
   const legend = arr.slice(0, 5).map(([cat, v]) => (
     <div className="legend-row" key={cat}>
       <span className="k"><span className="sw" style={{ background: categoryColor(cat, customCategories) }} />{cat}</span>
       <span className="num">{formatMoney(v)}</span>
     </div>
-  )).join('');
+  ));
 
   return (
     <div className="donut-wrap">
@@ -85,7 +98,7 @@ export function DonutChart({
         <text x="66" y="62" textAnchor="middle" fontSize="11" fill="var(--ink-2)">本月支出</text>
         <text x="66" y="79" textAnchor="middle" fontSize="14" fontWeight="600" fill="var(--ink)">{formatMoney(total)}</text>
       </svg>
-      <div className="legend">{legend || <span className="hint">本月暂无支出</span>}</div>
+      <div className="legend">{legend.length ? legend : <span className="hint">本月暂无支出</span>}</div>
     </div>
   );
 }

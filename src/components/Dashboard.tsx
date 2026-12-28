@@ -48,7 +48,7 @@ export default function Dashboard({ entries, subs, customCategories, budgets, mo
     <>
       <div className="card hero">
         <div className="kicker">本月结余</div>
-        <div className="big num">{balance < 0 ? '-' : ''}{formatMoney(balance)}</div>
+        <div className="big num">{formatMoney(balance)}</div>
         <div className="split">
           <div><div className="lbl">本月支出</div><div className="val num out">{formatMoney(expense)}</div></div>
           <div><div className="lbl">本月收入</div><div className="val num in">{formatMoney(income)}</div></div>
