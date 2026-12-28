@@ -4,7 +4,9 @@ import {
   daysBetween,
   formatMoney,
   monthKey,
+  subEnded,
   todayISO,
+  type BudgetItem,
   type CustomCategory,
   type Entry,
   type Subscription,
@@ -15,18 +17,20 @@ interface Props {
   entries: Entry[];
   subs: Subscription[];
   customCategories: CustomCategory[];
+  budgets: BudgetItem[];
   month: string;
   onNav: (view: string) => void;
+  onEditBudgets: () => void;
 }
 
-export default function Dashboard({ entries, subs, customCategories, month, onNav }: Props) {
+export default function Dashboard({ entries, subs, customCategories, budgets, month, onNav, onEditBudgets }: Props) {
   const today = todayISO();
   const cur = entries.filter((e) => monthKey(e.date) === month);
   const expense = cur.filter((e) => e.type === 'expense').reduce((s, e) => s + e.amountCents, 0);
   const income = cur.filter((e) => e.type === 'income').reduce((s, e) => s + e.amountCents, 0);
   const balance = income - expense;
 
-  const activeSubs = subs.filter((s) => s.active);
+  const activeSubs = subs.filter((s) => s.active && !subEnded(s));
   const monthly = activeSubs.reduce((acc, s) => acc + Math.round(s.amountCents / cycleMonths(s.cycle)), 0);
   const due = activeSubs.filter((s) => s.nextDue <= today).length;
   const soon = activeSubs.filter((s) => s.nextDue > today && daysBetween(today, s.nextDue) <= 7).length;
@@ -70,9 +74,9 @@ export default function Dashboard({ entries, subs, customCategories, month, onNa
           <div className="card">
             <div className="card-h">
               <h2>预算进度</h2>
-              <button type="button" className="link" onClick={() => onNav('stats')}>管理</button>
+              <button type="button" className="link" onClick={onEditBudgets}>设置预算</button>
             </div>
-            <BudgetBars entries={entries} month={month} />
+            <BudgetBars entries={entries} month={month} budgets={budgets} />
           </div>
           <div className="card">
             <div className="card-h">

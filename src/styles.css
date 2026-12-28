@@ -255,6 +255,21 @@ svg.i { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-widt
 .actions .btn { flex: 1; text-align: center; }
 .field { margin-bottom: 12px; min-width: 0; }
 .field label { display: block; font-size: 11px; color: var(--ink-2); margin-bottom: 5px; }
+.field-label-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 5px; }
+.budget-total { padding: 12px; background: var(--surface-alt); border: 1px solid var(--line); border-radius: var(--r-sm); }
+.budget-total label { font-weight: 600; color: var(--ink); font-size: 12px; }
+.budget-list { margin: 4px 0 14px; max-height: 46dvh; overflow-y: auto; overscroll-behavior: contain; }
+.budget-edit-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) 132px; align-items: center; gap: 10px;
+  padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13px;
+}
+.budget-edit-row:last-child { border-bottom: none; }
+.budget-edit-row input {
+  width: 100%; min-width: 0; height: 38px; box-sizing: border-box;
+  background: var(--surface-alt); border: 1px solid var(--line); border-radius: 8px;
+  padding: 0 8px; outline: none; font-size: 16px; text-align: right;
+}
+.budget-edit-row input:focus { border-color: var(--brand); }
 .field input, .field select, .date-control {
   width: 100%; min-width: 0; height: 42px; box-sizing: border-box;
   background: var(--surface-alt); border: 1px solid var(--line);

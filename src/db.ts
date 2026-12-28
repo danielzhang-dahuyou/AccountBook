@@ -1,5 +1,6 @@
 import Dexie, { type Table } from 'dexie';
 import type {
+  BudgetItem,
   ConflictRecord,
   CustomCategory,
   Entry,
@@ -17,6 +18,7 @@ class LedgerDB extends Dexie {
   conflicts!: Table<ConflictRecord, string>;
   categories!: Table<CustomCategory, string>;
   subscriptions!: Table<Subscription, string>;
+  budgets!: Table<BudgetItem, string>;
   ui!: Table<UiPrefs, string>;
 
   constructor() {
@@ -32,6 +34,21 @@ class LedgerDB extends Dexie {
       subscriptions: 'id, nextDue, active, updatedAt, deleted',
       ui: 'key',
     });
+    this.version(3)
+      .stores({
+        budgets: 'category, updatedAt, deleted',
+      })
+      .upgrade(async (tx) => {
+        // 旧版统计页有 4 个写死的分类预算，升级时把它们转为可编辑预算，避免用户看到数值突变
+        const count = await tx.table('budgets').count();
+        if (count > 0) return;
+        const now = Date.now();
+        await tx.table('budgets').bulkPut(
+          ([['餐饮', 180000], ['购物', 120000], ['交通', 40000], ['娱乐', 60000]] as const).map(
+            ([category, limitCents]) => ({ category, limitCents, updatedAt: now, deleted: 0 as const }),
+          ),
+        );
+      });
   }
 }
 
@@ -83,20 +100,23 @@ export async function saveUiPrefs(patch: Partial<Omit<UiPrefs, 'key'>>): Promise
 }
 
 export async function getLedgerConfig(): Promise<LedgerConfig> {
-  const [categories, subscriptions] = await Promise.all([
+  const [categories, subscriptions, budgets] = await Promise.all([
     db.categories.toArray(),
     db.subscriptions.toArray(),
+    db.budgets.toArray(),
   ]);
-  return { categories, subscriptions };
+  return { categories, subscriptions, budgets };
 }
 
 export async function applyRemoteConfig(config: LedgerConfig): Promise<void> {
   await Promise.all([
     db.categories.clear(),
     db.subscriptions.clear(),
+    db.budgets.clear(),
   ]);
   if (config.categories.length) await db.categories.bulkPut(config.categories);
   if (config.subscriptions.length) await db.subscriptions.bulkPut(config.subscriptions);
+  if (config.budgets.length) await db.budgets.bulkPut(config.budgets);
 }
 
 export async function activeEntries(): Promise<Entry[]> {

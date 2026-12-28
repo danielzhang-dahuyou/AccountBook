@@ -31,6 +31,8 @@ export interface Subscription {
   cycle: SubCycle;
   category: string;
   nextDue: string;
+  /** 可选的最后一次扣费日；超过后不再自动记账 */
+  endDate?: string;
   active: boolean;
   note: string;
   createdAt: number;
@@ -38,9 +40,25 @@ export interface Subscription {
   deleted: 0 | 1;
 }
 
+export interface BudgetItem {
+  /** '*' 表示月度总预算，其余为支出分类名 */
+  category: string;
+  limitCents: number;
+  updatedAt: number;
+  deleted: 0 | 1;
+}
+
+export const TOTAL_BUDGET = '*';
+
 export interface LedgerConfig {
   categories: CustomCategory[];
   subscriptions: Subscription[];
+  budgets: BudgetItem[];
+}
+
+/** 订阅是否已走完终止日期（下次扣费日已超过终止日期） */
+export function subEnded(s: Subscription): boolean {
+  return typeof s.endDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s.endDate) && s.nextDue > s.endDate;
 }
 
 export interface Settings {

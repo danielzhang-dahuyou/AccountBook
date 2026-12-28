@@ -14,6 +14,7 @@ import {
   allCategories,
   newId,
   todayISO,
+  type BudgetItem,
   type CustomCategory,
   type Entry,
   type Settings,
@@ -40,6 +41,7 @@ import Summary from './components/Summary';
 import SettingsPanel from './components/SettingsPanel';
 import SubscriptionPanel, { type SubDraft } from './components/SubscriptionPanel';
 import CategoryManager from './components/CategoryManager';
+import BudgetPanel from './components/BudgetPanel';
 import DraggableFab from './components/DraggableFab';
 import Sheet from './components/Sheet';
 import {
@@ -53,7 +55,7 @@ import {
 } from './components/Icons';
 
 type View = 'dashboard' | 'entries' | 'subs' | 'stats' | 'settings';
-type SheetName = 'entry' | 'categories' | null;
+type SheetName = 'entry' | 'categories' | 'budgets' | null;
 
 const NAV: Array<{ key: View; label: string; icon: () => ReactElement }> = [
   { key: 'dashboard', label: '总览', icon: IconDashboard },
@@ -77,6 +79,7 @@ export default function App() {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [subs, setSubs] = useState<Subscription[]>([]);
   const [customCats, setCustomCats] = useState<CustomCategory[]>([]);
+  const [budgets, setBudgets] = useState<BudgetItem[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [uiPrefs, setUiPrefs] = useState<UiPrefs>({ key: 'ui', fabPos: null, theme: 'auto' });
   const [syncState, setSyncState] = useState<SyncState>({
@@ -113,6 +116,7 @@ export default function App() {
     setUiPrefs(prefs);
     setSubs(ledgerConfig.subscriptions);
     setCustomCats(ledgerConfig.categories);
+    setBudgets(ledgerConfig.budgets);
   }, []);
 
   useEffect(() => {
@@ -217,6 +221,7 @@ export default function App() {
     await db.subscriptions.put({
       id: newId(),
       ...draft,
+      endDate: draft.endDate || undefined,
       active: true,
       createdAt: now,
       updatedAt: now,
@@ -230,10 +235,24 @@ export default function App() {
   async function updateSubscription(id: string, draft: SubDraft) {
     const prev = await db.subscriptions.get(id);
     if (!prev) return;
-    await db.subscriptions.put({ ...prev, ...draft, updatedAt: Date.now() });
+    await db.subscriptions.put({ ...prev, ...draft, endDate: draft.endDate || undefined, updatedAt: Date.now() });
     await refresh();
     scheduleSync(600);
     showToast('订阅已更新');
+  }
+
+  async function saveBudgets(limits: Record<string, number>) {
+    const now = Date.now();
+    const rows: BudgetItem[] = Object.entries(limits)
+      .filter(([, limitCents]) => limitCents > 0)
+      .map(([category, limitCents]) => ({ category, limitCents, updatedAt: now, deleted: 0 }));
+    const removed: BudgetItem[] = budgets
+      .filter((b) => b.deleted === 0 && !(b.limitCents > 0 && limits[b.category] > 0))
+      .map((b) => ({ ...b, deleted: 1, updatedAt: now }));
+    await db.budgets.bulkPut([...rows, ...removed]);
+    await refresh();
+    scheduleSync(600);
+    showToast('预算已保存并同步');
   }
 
   async function toggleSubscription(id: string) {
@@ -290,7 +309,7 @@ export default function App() {
       version: 2,
       exportedAt: new Date().toISOString(),
       entries,
-      config: { categories: customCats, subscriptions: subs },
+      config: { categories: customCats, subscriptions: subs, budgets: budgets.filter((b) => b.deleted === 0) },
     };
     const text = JSON.stringify(payload, null, 2);
     const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
@@ -306,6 +325,7 @@ export default function App() {
     let imported: Entry[];
     let categories: CustomCategory[] = [];
     let subscriptions: Subscription[] = [];
+    let importedBudgets: BudgetItem[] = [];
     try {
       const parsed: unknown = JSON.parse(text);
       if (Array.isArray(parsed)) {
@@ -317,6 +337,7 @@ export default function App() {
         const cfg = parseConfig(JSON.stringify(obj.config ?? {}));
         categories = cfg.categories;
         subscriptions = cfg.subscriptions;
+        importedBudgets = cfg.budgets;
       } else {
         throw new Error('格式不正确');
       }
@@ -330,6 +351,11 @@ export default function App() {
     await db.entries.bulkPut(result.merged);
     if (categories.length) await db.categories.bulkPut(categories);
     if (subscriptions.length) await db.subscriptions.bulkPut(subscriptions);
+    if (importedBudgets.length) {
+      const now = Date.now();
+      const cleared = budgets.map((b) => ({ ...b, deleted: 1 as const, updatedAt: now }));
+      await db.budgets.bulkPut([...cleared, ...importedBudgets.map((b) => ({ ...b, updatedAt: now }))]);
+    }
     await refresh();
     scheduleSync(300);
     window.alert(`已导入，合并后共 ${result.merged.filter((e) => e.deleted === 0).length} 条账单`);
@@ -343,6 +369,7 @@ export default function App() {
 
   const month = todayISO().slice(0, 7);
   const categories = allCategories(customCats);
+  const expenseCategories = allCategories(customCats, 'expense');
   const activeCustom = customCats.filter((c) => c.deleted === 0);
   const pillClass = `pill ${syncState.status === 'error' ? 'error' : syncState.pending ? 'pending' : ''}`;
   const syncLabel = syncState.pending
@@ -412,8 +439,10 @@ export default function App() {
               entries={entries}
               subs={subs}
               customCategories={activeCustom}
+              budgets={budgets}
               month={month}
               onNav={(v) => navigate(v as View)}
+              onEditBudgets={() => setSheet('budgets')}
             />
             <div className="card quick-panel">
               <div className="card-h">
@@ -454,7 +483,13 @@ export default function App() {
           </section>
 
           <section className={`view${view === 'stats' ? ' on' : ''}`}>
-            <Summary entries={entries} customCategories={activeCustom} month={month} />
+            <Summary
+              entries={entries}
+              customCategories={activeCustom}
+              budgets={budgets}
+              month={month}
+              onEditBudgets={() => setSheet('budgets')}
+            />
           </section>
 
           <section className={`view${view === 'settings' ? ' on' : ''}`}>
@@ -465,6 +500,7 @@ export default function App() {
               entryCount={entries.length}
               conflictCount={conflictCount}
               customCategoryCount={activeCustom.length}
+              budgetCount={budgets.filter((b) => b.deleted === 0).length}
               theme={uiPrefs.theme}
               onSave={handleSaveSettings}
               onTest={handleTestConnection}
@@ -474,6 +510,7 @@ export default function App() {
               onClearLocal={handleClearLocal}
               onThemeChange={(theme: ThemeMode) => void updateUi({ theme })}
               onManageCategories={() => setSheet('categories')}
+              onManageBudgets={() => setSheet('budgets')}
               onResetFab={() => {
                 void updateUi({ fabPos: null });
                 showToast('加号已恢复默认位置');
@@ -512,9 +549,9 @@ export default function App() {
       <Sheet
         open={sheet !== null}
         onClose={() => setSheet(null)}
-        title={sheet === 'categories' ? '分类管理' : '记一笔'}
+        title={sheet === 'categories' ? '分类管理' : sheet === 'budgets' ? '预算设置' : '记一笔'}
         action={
-          sheet === 'categories' ? (
+          sheet === 'categories' || sheet === 'budgets' ? (
             <button type="button" className="link" onClick={() => setSheet(null)}>完成</button>
           ) : undefined
         }
@@ -525,6 +562,13 @@ export default function App() {
             onCreate={createCategory}
             onRename={renameCategory}
             onDelete={deleteCategory}
+            onClose={() => setSheet(null)}
+          />
+        ) : sheet === 'budgets' ? (
+          <BudgetPanel
+            budgets={budgets}
+            categories={expenseCategories}
+            onSave={saveBudgets}
             onClose={() => setSheet(null)}
           />
         ) : (

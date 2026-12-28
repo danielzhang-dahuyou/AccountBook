@@ -9,6 +9,7 @@ interface Props {
   entryCount: number;
   conflictCount: number;
   customCategoryCount: number;
+  budgetCount: number;
   theme: ThemeMode;
   onSave: (patch: Partial<Omit<Settings, 'key'>>) => Promise<void>;
   onTest: (patch: Partial<Omit<Settings, 'key'>>) => Promise<string>;
@@ -18,6 +19,7 @@ interface Props {
   onClearLocal: () => Promise<void>;
   onThemeChange: (theme: ThemeMode) => void;
   onManageCategories: () => void;
+  onManageBudgets: () => void;
   onResetFab: () => void;
 }
 
@@ -106,6 +108,13 @@ export default function SettingsPanel(props: Props) {
         </div>
         <div className="settings-row">
           <div>
+            <div>月度预算</div>
+            <div className="sub">{props.budgetCount} 项预算，支持总预算与分类预算</div>
+          </div>
+          <button type="button" className="btn ghost" onClick={props.onManageBudgets}>设置预算</button>
+        </div>
+        <div className="settings-row">
+          <div>
             <div>悬浮加号位置</div>
             <div className="sub">手指按住可拖动换位置，双击可复位</div>
           </div>
@@ -181,7 +190,7 @@ export default function SettingsPanel(props: Props) {
             }}
           />
         </div>
-        <p className="hint">导出包含账本、自定义分类与订阅定义；换手机时在新机填入同一仓库 Token 并点「立即同步」，即可从 GitHub 恢复全部数据。</p>
+        <p className="hint">导出包含账本、自定义分类、订阅定义与预算；换手机时在新机填入同一仓库 Token 并点「立即同步」，即可从 GitHub 恢复全部数据。</p>
         <div className="actions">
           <button
             type="button"

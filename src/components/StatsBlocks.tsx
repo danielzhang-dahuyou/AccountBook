@@ -1,36 +1,49 @@
 import {
+  TOTAL_BUDGET,
   categoryColor,
   formatMoney,
   monthKey,
+  type BudgetItem,
   type CustomCategory,
   type Entry,
 } from '../types';
 
-export const BUDGETS: Array<[string, number]> = [
-  ['餐饮', 180000],
-  ['购物', 120000],
-  ['交通', 40000],
-  ['娱乐', 60000],
-];
-
-export function BudgetBars({ entries, month }: { entries: Entry[]; month: string }) {
+export function BudgetBars({
+  entries,
+  month,
+  budgets,
+}: {
+  entries: Entry[];
+  month: string;
+  budgets: BudgetItem[];
+}) {
   const exp = entries.filter((e) => e.type === 'expense' && monthKey(e.date) === month);
+  const active = budgets.filter((b) => b.deleted === 0 && b.limitCents > 0);
+  const totalBudget = active.find((b) => b.category === TOTAL_BUDGET);
+  const catBudgets = active.filter((b) => b.category !== TOTAL_BUDGET);
+  if (!totalBudget && !catBudgets.length) {
+    return <div className="empty" style={{ padding: '12px 0' }}>尚未设置预算，点上方「设置预算」开始</div>;
+  }
+  function row(name: string, used: number, limit: number) {
+    const pct = Math.min(100, Math.round((used / limit) * 100));
+    const cls = pct >= 100 ? 'over' : pct >= 80 ? 'warn' : '';
+    return (
+      <div className="budget-row" key={name}>
+        <div className="budget-top">
+          <span className="name">{name}</span>
+          <span className="amt num">{formatMoney(used)} / {formatMoney(limit)}</span>
+        </div>
+        <div className="track"><div className={`fill ${cls}`} style={{ width: `${pct}%` }} /></div>
+      </div>
+    );
+  }
   return (
     <>
-      {BUDGETS.map(([cat, limit]) => {
-        const used = exp.filter((e) => e.category === cat).reduce((s, e) => s + e.amountCents, 0);
-        const pct = Math.min(100, Math.round((used / limit) * 100));
-        const cls = pct >= 100 ? 'over' : pct >= 80 ? 'warn' : '';
-        return (
-          <div className="budget-row" key={cat}>
-            <div className="budget-top">
-              <span className="name">{cat}</span>
-              <span className="amt num">{formatMoney(used)} / {formatMoney(limit)}</span>
-            </div>
-            <div className="track"><div className={`fill ${cls}`} style={{ width: `${pct}%` }} /></div>
-          </div>
-        );
-      })}
+      {totalBudget &&
+        row('本月总预算', exp.reduce((s, e) => s + e.amountCents, 0), totalBudget.limitCents)}
+      {catBudgets.map((b) =>
+        row(b.category, exp.filter((e) => e.category === b.category).reduce((s, e) => s + e.amountCents, 0), b.limitCents),
+      )}
     </>
   );
 }

@@ -7,6 +7,7 @@ import {
   formatMoney,
   monthKey,
   parseYuanToCents,
+  subEnded,
   todayISO,
   type CustomCategory,
   type Entry,
@@ -22,6 +23,7 @@ export interface SubDraft {
   cycle: SubCycle;
   category: string;
   nextDue: string;
+  endDate: string;
   note: string;
 }
 
@@ -49,11 +51,12 @@ export default function SubscriptionPanel(props: Props) {
   const [cycle, setCycle] = useState<SubCycle>('month');
   const [category, setCategory] = useState(categories[0] ?? '其他');
   const [nextDue, setNextDue] = useState(today);
+  const [endDate, setEndDate] = useState('');
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const active = subs.filter((s) => s.active);
+  const active = subs.filter((s) => s.active && !subEnded(s));
   const monthly = active.reduce((acc, s) => acc + Math.round(s.amountCents / cycleMonths(s.cycle)), 0);
   const bookedMonth = entries
     .filter((e) => e.subscriptionId && monthKey(e.date) === month)
@@ -71,6 +74,7 @@ export default function SubscriptionPanel(props: Props) {
     setCycle('month');
     setCategory(categories[0] ?? '其他');
     setNextDue(today);
+    setEndDate('');
     setNote('');
     setError('');
     setFormOpen(true);
@@ -83,6 +87,7 @@ export default function SubscriptionPanel(props: Props) {
     setCycle(s.cycle);
     setCategory(s.category);
     setNextDue(s.nextDue);
+    setEndDate(s.endDate ?? '');
     setNote(s.note);
     setError('');
     setFormOpen(true);
@@ -99,6 +104,11 @@ export default function SubscriptionPanel(props: Props) {
       setError('请输入大于 0 的金额，最多两位小数');
       return;
     }
+    const dueDate = nextDue || today;
+    if (endDate && endDate < dueDate) {
+      setError('终止日期不能早于下次扣费日');
+      return;
+    }
     setBusy(true);
     setError('');
     try {
@@ -107,7 +117,8 @@ export default function SubscriptionPanel(props: Props) {
         amountCents: cents,
         cycle,
         category,
-        nextDue: nextDue || today,
+        nextDue: dueDate,
+        endDate: endDate || '',
         note: note.trim(),
       };
       if (editingId) await props.onUpdate(editingId, draft);
@@ -120,8 +131,9 @@ export default function SubscriptionPanel(props: Props) {
     }
   }
 
+  const rank = (s: Subscription) => (subEnded(s) ? 0 : s.active ? 2 : 1);
   const sorted = [...subs].sort((a, b) =>
-    a.active === b.active ? a.nextDue.localeCompare(b.nextDue) : a.active ? -1 : 1,
+    rank(a) === rank(b) ? a.nextDue.localeCompare(b.nextDue) : rank(b) - rank(a),
   );
 
   return (
@@ -161,18 +173,21 @@ export default function SubscriptionPanel(props: Props) {
           sorted.map((s) => {
             const c = categoryColor(s.category, customCategories);
             const d = daysBetween(today, s.nextDue);
-            const statusEl = !s.active
-              ? <span className="tag">已暂停</span>
-              : d < 0
-                ? <span className="tag warn">已逾期 {-d} 天</span>
-                : d === 0
-                  ? <span className="tag warn">今天扣费</span>
-                  : d <= 7
-                    ? <span className="tag sub">{d} 天后扣费</span>
-                    : <span className="tag">正常</span>;
+            const ended = subEnded(s);
+            const statusEl = ended
+              ? <span className="tag">已结束</span>
+              : !s.active
+                ? <span className="tag">已暂停</span>
+                : d < 0
+                  ? <span className="tag warn">已逾期 {-d} 天</span>
+                  : d === 0
+                    ? <span className="tag warn">今天扣费</span>
+                    : d <= 7
+                      ? <span className="tag sub">{d} 天后扣费</span>
+                      : <span className="tag">正常</span>;
             const booked = bookedKeys.has(s.id);
             return (
-              <div className={`sub-card${s.active ? '' : ' paused'}`} key={s.id}>
+              <div className={`sub-card${s.active && !ended ? '' : ' paused'}`} key={s.id}>
                 <div className="sub-top">
                   <div className="sub-ico" style={{ background: `${c}1f`, color: c }}>{s.name.slice(0, 1)}</div>
                   <div className="nm">{s.name}</div>
@@ -181,18 +196,21 @@ export default function SubscriptionPanel(props: Props) {
                 <div className="sub-meta">
                   <span>{cycleLabel(s.cycle)}</span><span>·</span><span>{s.category}</span><span>·</span>
                   <span>下次 {s.nextDue}</span>
+                  {s.endDate && <><span>·</span><span>截止 {s.endDate}</span></>}
                   {statusEl}
                   {s.note && <span>· {s.note}</span>}
                 </div>
                 <div className="sub-actions">
-                  {s.active && (booked ? (
+                  {!ended && s.active && (booked ? (
                     <button type="button" className="mini" disabled>本月已计入</button>
                   ) : (
                     <button type="button" className="mini primary" onClick={() => void props.onBookNow(s.id)}>立即计入</button>
                   ))}
-                  <button type="button" className="mini" onClick={() => void props.onToggle(s.id)}>
-                    {s.active ? '暂停' : '恢复'}
-                  </button>
+                  {!ended && (
+                    <button type="button" className="mini" onClick={() => void props.onToggle(s.id)}>
+                      {s.active ? '暂停' : '恢复'}
+                    </button>
+                  )}
                   <button type="button" className="mini" onClick={() => openEdit(s)}>编辑</button>
                   <button
                     type="button"
@@ -247,6 +265,14 @@ export default function SubscriptionPanel(props: Props) {
               <label htmlFor="sub-due">下次扣费日</label>
               <DateField id="sub-due" value={nextDue} onChange={setNextDue} required />
             </div>
+          </div>
+          <div className="field">
+            <div className="field-label-row">
+              <label htmlFor="sub-end" style={{ marginBottom: 0 }}>终止日期（选填）</label>
+              {endDate && <button type="button" className="link" onClick={() => setEndDate('')}>清除</button>}
+            </div>
+            <DateField id="sub-end" value={endDate} onChange={setEndDate} />
+            <p className="hint" style={{ margin: '4px 0 0' }}>设置最后一次扣费日；到期后不再自动记账，适合有期限的会员。</p>
           </div>
           <div className="field">
             <label htmlFor="sub-note">备注</label>

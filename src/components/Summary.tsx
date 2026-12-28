@@ -1,13 +1,15 @@
-import { formatMoney, monthKey, type CustomCategory, type Entry } from '../types';
+import { formatMoney, monthKey, type BudgetItem, type CustomCategory, type Entry } from '../types';
 import { BudgetBars, CategoryRank, SixMonthBars } from './StatsBlocks';
 
 interface Props {
   entries: Entry[];
   customCategories: CustomCategory[];
+  budgets: BudgetItem[];
   month: string;
+  onEditBudgets: () => void;
 }
 
-export default function Summary({ entries, customCategories, month }: Props) {
+export default function Summary({ entries, customCategories, budgets, month, onEditBudgets }: Props) {
   const cur = entries.filter((e) => monthKey(e.date) === month);
   const exp = cur.filter((e) => e.type === 'expense');
   const total = exp.reduce((s, e) => s + e.amountCents, 0);
@@ -37,8 +39,11 @@ export default function Summary({ entries, customCategories, month }: Props) {
         </div>
       </div>
       <div className="card">
-        <div className="card-h"><h2>月度预算</h2><span className="tag">可按分类设置</span></div>
-        <BudgetBars entries={entries} month={month} />
+        <div className="card-h">
+          <h2>月度预算</h2>
+          <button type="button" className="mini primary" onClick={onEditBudgets}>设置预算</button>
+        </div>
+        <BudgetBars entries={entries} month={month} budgets={budgets} />
         <p className="hint">预算只做提醒，不限制记账；超支时进度条会以陶土色提示。</p>
       </div>
     </>

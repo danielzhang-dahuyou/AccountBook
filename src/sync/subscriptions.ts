@@ -4,6 +4,7 @@ import {
   cycleMonths,
   monthKey,
   newId,
+  subEnded,
   todayISO,
   type Entry,
   type Subscription,
@@ -19,7 +20,7 @@ export async function processDueSubscriptions(now = todayISO()): Promise<number>
     db.entries.toArray(),
     getSettings(),
   ]);
-  const due = subs.filter((s) => s.deleted === 0 && s.active && s.nextDue <= now);
+  const due = subs.filter((s) => s.deleted === 0 && s.active && !subEnded(s) && s.nextDue <= now);
   if (!due.length) return 0;
 
   const booked = new Set(
@@ -34,7 +35,7 @@ export async function processDueSubscriptions(now = todayISO()): Promise<number>
   for (const sub of due) {
     let next = sub.nextDue;
     let guard = 0;
-    while (next <= now && guard < 12) {
+    while (next <= now && (!sub.endDate || next <= sub.endDate) && guard < 12) {
       const key = `${sub.id}|${monthKey(next)}`;
       if (!booked.has(key)) {
         created.push({
@@ -65,6 +66,7 @@ export async function processDueSubscriptions(now = todayISO()): Promise<number>
 
 /** 手动把订阅计入本月；不推进扣费日，避免提前记账导致真正的扣费月份漏记。 */
 export async function bookSubscriptionNow(sub: Subscription, now = todayISO()): Promise<boolean> {
+  if (subEnded(sub)) return false;
   const [all, cfg] = await Promise.all([db.entries.toArray(), getSettings()]);
   const key = `${sub.id}|${monthKey(now)}`;
   if (

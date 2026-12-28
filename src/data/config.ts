@@ -1,6 +1,7 @@
-import type { CustomCategory, LedgerConfig, Subscription, SubCycle } from '../types';
+import type { BudgetItem, CustomCategory, LedgerConfig, Subscription, SubCycle } from '../types';
 
 const CYCLES: SubCycle[] = ['month', 'quarter', 'year'];
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export function serializeConfig(config: LedgerConfig): string {
   return (
@@ -8,6 +9,7 @@ export function serializeConfig(config: LedgerConfig): string {
       {
         categories: [...config.categories].sort((a, b) => a.name.localeCompare(b.name)),
         subscriptions: [...config.subscriptions].sort((a, b) => a.id.localeCompare(b.id)),
+        budgets: [...config.budgets].sort((a, b) => a.category.localeCompare(b.category)),
       },
       null,
       2,
@@ -16,7 +18,7 @@ export function serializeConfig(config: LedgerConfig): string {
 }
 
 export function parseConfig(text: string): LedgerConfig {
-  const empty: LedgerConfig = { categories: [], subscriptions: [] };
+  const empty: LedgerConfig = { categories: [], subscriptions: [], budgets: [] };
   try {
     const raw = JSON.parse(text) as Partial<LedgerConfig>;
     const categories: CustomCategory[] = Array.isArray(raw.categories)
@@ -46,13 +48,27 @@ export function parseConfig(text: string): LedgerConfig {
             ...s,
             cycle: CYCLES.includes(s.cycle) ? s.cycle : 'month',
             category: typeof s.category === 'string' ? s.category : '其他',
+            endDate: typeof s.endDate === 'string' && ISO_DATE.test(s.endDate) ? s.endDate : undefined,
             active: s.active !== false,
             note: typeof s.note === 'string' ? s.note : '',
             createdAt: typeof s.createdAt === 'number' ? s.createdAt : s.updatedAt,
             deleted: s.deleted === 1 ? 1 : 0,
           }))
       : [];
-    return { categories, subscriptions };
+    const budgets: BudgetItem[] = Array.isArray(raw.budgets)
+      ? raw.budgets
+          .filter(
+            (b): b is BudgetItem =>
+              !!b &&
+              typeof b.category === 'string' &&
+              typeof b.limitCents === 'number' &&
+              Number.isFinite(b.limitCents) &&
+              b.limitCents > 0 &&
+              typeof b.updatedAt === 'number',
+          )
+          .map((b) => ({ ...b, deleted: b.deleted === 1 ? 1 : 0 }))
+      : [];
+    return { categories, subscriptions, budgets };
   } catch {
     return empty;
   }
@@ -77,16 +93,27 @@ export function mergeConfig(
     const prev = subMap.get(s.id);
     subMap.set(s.id, prev ? pickNewer(prev, s) : s);
   }
+  const budgetMap = new Map<string, BudgetItem>();
+  for (const b of [...remote.budgets, ...local.budgets]) {
+    const prev = budgetMap.get(b.category);
+    budgetMap.set(b.category, prev ? pickNewer(prev, b) : b);
+  }
   const merged: LedgerConfig = {
     categories: [...catMap.values()].filter((c) => c.deleted === 0),
     subscriptions: [...subMap.values()].filter((s) => s.deleted === 0),
+    budgets: [...budgetMap.values()].filter((b) => b.deleted === 0),
   };
   const changedLocally =
     JSON.stringify(merged.categories) !== JSON.stringify(local.categories) ||
-    JSON.stringify(merged.subscriptions) !== JSON.stringify(local.subscriptions);
+    JSON.stringify(merged.subscriptions) !== JSON.stringify(local.subscriptions) ||
+    JSON.stringify(merged.budgets) !== JSON.stringify(local.budgets);
   return { merged, changedLocally };
 }
 
 export function isEmptyConfig(config: LedgerConfig): boolean {
-  return config.categories.length === 0 && config.subscriptions.length === 0;
+  return (
+    config.categories.length === 0 &&
+    config.subscriptions.length === 0 &&
+    config.budgets.length === 0
+  );
 }
