@@ -333,8 +333,8 @@ svg.i { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-widt
   .fab svg { width: 26px; height: 26px; stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round; pointer-events: none; }
   .fab.dragging { transform: scale(1.08); box-shadow: 0 16px 32px rgba(61, 90, 166, .42); cursor: grabbing; }
   .chips { padding-bottom: 2px; }
-  /* 给右下悬浮加号留出安全列，避免挡住卡片右上角的按钮（弹层标题除外） */
-  .card-h:not(.sheet-head), .settings-row, .due-banner { padding-right: 60px; }
+  /* 不改变布局位置：让右侧操作按钮在层级上高于悬浮加号，重叠时仍可点击 */
+  .card-h > button, .settings-row > button, .due-banner > button { position: relative; z-index: 36; }
   /* 其他两列表单窄屏改单列；日期+标签保持一行，日期占更宽比例以容纳 iOS 原生日期控件 */
   .row { grid-template-columns: minmax(0, 1fr); }
   .row-date-tag { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; }
