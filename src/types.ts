@@ -1,6 +1,36 @@
 export type EntryType = 'expense' | 'income';
 export type SubCycle = 'month' | 'quarter' | 'year';
 export type ThemeMode = 'auto' | 'light' | 'dark';
+export type PeriodView = 'month' | 'year';
+
+export interface Period {
+  view: PeriodView;
+  year: number;
+  month: string; // YYYY-MM
+}
+
+export function entryInPeriod(date: string, period: Period): boolean {
+  return period.view === 'year'
+    ? date.startsWith(`${period.year}-`)
+    : monthKey(date) === period.month;
+}
+
+export function periodShort(period: Period): string {
+  return period.view === 'year' ? `${period.year}年` : `${Number(period.month.slice(5))}月`;
+}
+
+export function shiftPeriodMonth(period: Period, step: number): Period {
+  const [y, m] = period.month.split('-').map(Number);
+  const t = y * 12 + (m - 1) + step;
+  const ny = Math.floor(t / 12);
+  const nm = ((t % 12) + 12) % 12 + 1;
+  if (ny < 2000 || ny > 2100) return period;
+  return {
+    ...period,
+    year: ny,
+    month: `${ny}-${String(nm).padStart(2, '0')}`,
+  };
+}
 
 export interface Entry {
   id: string;
@@ -75,6 +105,9 @@ export interface UiPrefs {
   key: 'ui';
   fabPos: { x: number; y: number } | null;
   theme: ThemeMode;
+  periodView?: PeriodView;
+  periodYear?: number;
+  periodMonth?: string;
 }
 
 export interface SyncMeta {

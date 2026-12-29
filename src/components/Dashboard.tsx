@@ -2,33 +2,47 @@ import {
   categoryColor,
   cycleMonths,
   daysBetween,
+  entryInPeriod,
   formatMoney,
-  monthKey,
+  periodShort,
   subEnded,
   todayISO,
   type BudgetItem,
   type CustomCategory,
   type Entry,
+  type Period,
   type Subscription,
 } from '../types';
 import { BudgetBars, DonutChart } from './StatsBlocks';
+import YearMonthTable from './YearMonthTable';
 
 interface Props {
   entries: Entry[];
   subs: Subscription[];
   customCategories: CustomCategory[];
   budgets: BudgetItem[];
-  month: string;
+  period: Period;
   onNav: (view: string) => void;
   onEditBudgets: () => void;
+  onPickMonth: (month: string) => void;
 }
 
-export default function Dashboard({ entries, subs, customCategories, budgets, month, onNav, onEditBudgets }: Props) {
+export default function Dashboard({
+  entries,
+  subs,
+  customCategories,
+  budgets,
+  period,
+  onNav,
+  onEditBudgets,
+  onPickMonth,
+}: Props) {
   const today = todayISO();
-  const cur = entries.filter((e) => monthKey(e.date) === month);
+  const cur = entries.filter((e) => entryInPeriod(e.date, period));
   const expense = cur.filter((e) => e.type === 'expense').reduce((s, e) => s + e.amountCents, 0);
   const income = cur.filter((e) => e.type === 'income').reduce((s, e) => s + e.amountCents, 0);
   const balance = income - expense;
+  const short = periodShort(period);
 
   const activeSubs = subs.filter((s) => s.active && !subEnded(s));
   const monthly = activeSubs.reduce((acc, s) => acc + Math.round(s.amountCents / cycleMonths(s.cycle)), 0);
@@ -47,11 +61,11 @@ export default function Dashboard({ entries, subs, customCategories, budgets, mo
   return (
     <>
       <div className="card hero">
-        <div className="kicker">本月结余</div>
+        <div className="kicker">{short}结余</div>
         <div className="big num">{formatMoney(balance)}</div>
         <div className="split">
-          <div><div className="lbl">本月支出</div><div className="val num out">{formatMoney(expense)}</div></div>
-          <div><div className="lbl">本月收入</div><div className="val num in">{formatMoney(income)}</div></div>
+          <div><div className="lbl">{short}支出</div><div className="val num out">{formatMoney(expense)}</div></div>
+          <div><div className="lbl">{short}收入</div><div className="val num in">{formatMoney(income)}</div></div>
         </div>
       </div>
 
@@ -69,50 +83,62 @@ export default function Dashboard({ entries, subs, customCategories, budgets, mo
         </div>
       </div>
 
+      {period.view === 'year' && (
+        <div className="card">
+          <div className="card-h">
+            <h2>本年各月账单</h2>
+            <span className="hint" style={{ margin: 0 }}>点月份钻取明细</span>
+          </div>
+          <YearMonthTable period={period} entries={entries} onPick={onPickMonth} />
+        </div>
+      )}
+
       <div className="grid two">
         <div>
           <div className="card">
             <div className="card-h">
-              <h2>预算进度</h2>
+              <h2>{period.view === 'year' ? '全年预算' : '预算进度'}</h2>
               <button type="button" className="link" onClick={onEditBudgets}>设置预算</button>
             </div>
-            <BudgetBars entries={entries} month={month} budgets={budgets} />
+            <BudgetBars entries={entries} period={period} budgets={budgets} />
           </div>
-          <div className="card">
-            <div className="card-h">
-              <h2>最近账单</h2>
-              <button type="button" className="link" onClick={() => onNav('entries')}>全部明细</button>
-            </div>
-            {recent.length ? (
-              [...groups.entries()].map(([date, items]) => (
-                <div key={date}>
-                  <div className="day-title"><span>{Number(date.slice(5, 7))}月{Number(date.slice(8))}日</span></div>
-                  {items.map((e) => {
-                    const c = categoryColor(e.category, customCategories);
-                    return (
-                      <div className="entry" key={e.id}>
-                        <div className="cat-ico" style={{ background: `${c}1f`, color: c }}>
-                          {e.category.slice(0, 1)}
-                        </div>
-                        <div className="body">
-                          <div className="title">{e.category}{e.note ? ` · ${e.note}` : ''}</div>
-                          <div className="sub">
-                            <span>{e.tag || (e.type === 'expense' ? '支出' : '收入')}</span>
-                            {e.subscriptionId && <span className="tag sub">订阅</span>}
+          {period.view === 'month' && (
+            <div className="card">
+              <div className="card-h">
+                <h2>{short}账单</h2>
+                <button type="button" className="link" onClick={() => onNav('entries')}>全部明细</button>
+              </div>
+              {recent.length ? (
+                [...groups.entries()].map(([date, items]) => (
+                  <div key={date}>
+                    <div className="day-title"><span>{Number(date.slice(5, 7))}月{Number(date.slice(8))}日</span></div>
+                    {items.map((e) => {
+                      const c = categoryColor(e.category, customCategories);
+                      return (
+                        <div className="entry" key={e.id}>
+                          <div className="cat-ico" style={{ background: `${c}1f`, color: c }}>
+                            {e.category.slice(0, 1)}
+                          </div>
+                          <div className="body">
+                            <div className="title">{e.category}{e.note ? ` · ${e.note}` : ''}</div>
+                            <div className="sub">
+                              <span>{e.tag || (e.type === 'expense' ? '支出' : '收入')}</span>
+                              {e.subscriptionId && <span className="tag sub">订阅</span>}
+                            </div>
+                          </div>
+                          <div className={`amt num ${e.type === 'expense' ? 'expense' : 'income'}`}>
+                            {e.type === 'expense' ? '-' : '+'}{formatMoney(e.amountCents)}
                           </div>
                         </div>
-                        <div className={`amt num ${e.type === 'expense' ? 'expense' : 'income'}`}>
-                          {e.type === 'expense' ? '-' : '+'}{formatMoney(e.amountCents)}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              ))
-            ) : (
-              <div className="empty" style={{ padding: '12px 0' }}>本月还没有账单</div>
-            )}
-          </div>
+                      );
+                    })}
+                  </div>
+                ))
+              ) : (
+                <div className="empty" style={{ padding: '12px 0' }}>{short}还没有账单</div>
+              )}
+            </div>
+          )}
         </div>
         <div>
           <div className="card">
@@ -120,7 +146,7 @@ export default function Dashboard({ entries, subs, customCategories, budgets, mo
               <h2>支出构成</h2>
               <button type="button" className="link" onClick={() => onNav('stats')}>详细统计</button>
             </div>
-            <DonutChart entries={entries} month={month} customCategories={customCategories} />
+            <DonutChart entries={entries} period={period} customCategories={customCategories} />
           </div>
         </div>
       </div>

@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useState, type FormEvent } from 'react';
 import DateField from './DateField';
 import {
   ENTRY_TAGS,
@@ -25,18 +25,23 @@ interface Props {
   onSubmit: (draft: EntryDraft) => Promise<void>;
   onCustomCategory: () => void;
   onSaved?: () => void;
+  defaultDate?: string;
 }
 
-export default function EntryForm({ customCategories, onSubmit, onCustomCategory, onSaved }: Props) {
+export default function EntryForm({ customCategories, onSubmit, onCustomCategory, onSaved, defaultDate }: Props) {
   const uid = useId();
   const [type, setType] = useState<EntryType>('expense');
   const [amount, setAmount] = useState('');
   const [category, setCategory] = useState<string>(EXPENSE_CATEGORIES[0]);
-  const [date, setDate] = useState(todayISO());
+  const [date, setDate] = useState(defaultDate || todayISO());
   const [tag, setTag] = useState('');
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (defaultDate) setDate(defaultDate);
+  }, [defaultDate]);
 
   const categories =
     type === 'expense'

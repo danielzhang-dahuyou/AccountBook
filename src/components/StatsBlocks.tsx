@@ -1,26 +1,30 @@
 import {
   TOTAL_BUDGET,
   categoryColor,
+  entryInPeriod,
   formatMoney,
   monthKey,
+  periodShort,
   type BudgetItem,
   type CustomCategory,
   type Entry,
+  type Period,
 } from '../types';
 
 export function BudgetBars({
   entries,
-  month,
+  period,
   budgets,
 }: {
   entries: Entry[];
-  month: string;
+  period: Period;
   budgets: BudgetItem[];
 }) {
-  const exp = entries.filter((e) => e.type === 'expense' && monthKey(e.date) === month);
+  const exp = entries.filter((e) => e.type === 'expense' && entryInPeriod(e.date, period));
   const active = budgets.filter((b) => b.deleted === 0 && b.limitCents > 0);
   const totalBudget = active.find((b) => b.category === TOTAL_BUDGET);
   const catBudgets = active.filter((b) => b.category !== TOTAL_BUDGET);
+  const scale = period.view === 'year' ? 12 : 1;
   if (!totalBudget && !catBudgets.length) {
     return <div className="empty" style={{ padding: '12px 0' }}>尚未设置预算，点上方「设置预算」开始</div>;
   }
@@ -40,9 +44,13 @@ export function BudgetBars({
   return (
     <>
       {totalBudget &&
-        row('本月总预算', exp.reduce((s, e) => s + e.amountCents, 0), totalBudget.limitCents)}
+        row(period.view === 'year' ? '全年总预算' : '本月总预算', exp.reduce((s, e) => s + e.amountCents, 0), totalBudget.limitCents * scale)}
       {catBudgets.map((b) =>
-        row(b.category, exp.filter((e) => e.category === b.category).reduce((s, e) => s + e.amountCents, 0), b.limitCents),
+        row(
+          period.view === 'year' ? `${b.category} · 全年` : b.category,
+          exp.filter((e) => e.category === b.category).reduce((s, e) => s + e.amountCents, 0),
+          b.limitCents * scale,
+        ),
       )}
     </>
   );
@@ -50,14 +58,14 @@ export function BudgetBars({
 
 export function DonutChart({
   entries,
-  month,
+  period,
   customCategories,
 }: {
   entries: Entry[];
-  month: string;
+  period: Period;
   customCategories: CustomCategory[];
 }) {
-  const exp = entries.filter((e) => e.type === 'expense' && monthKey(e.date) === month);
+  const exp = entries.filter((e) => e.type === 'expense' && entryInPeriod(e.date, period));
   const total = exp.reduce((s, e) => s + e.amountCents, 0);
   const map = new Map<string, number>();
   for (const e of exp) map.set(e.category, (map.get(e.category) ?? 0) + e.amountCents);
@@ -89,26 +97,31 @@ export function DonutChart({
       <span className="num">{formatMoney(v)}</span>
     </div>
   ));
+  const short = periodShort(period);
 
   return (
     <div className="donut-wrap">
       <svg className="donut" viewBox="0 0 132 132">
         <circle cx="66" cy="66" r="48" fill="none" stroke="var(--surface-2)" stroke-width="18" />
         {segs}
-        <text x="66" y="62" textAnchor="middle" fontSize="11" fill="var(--ink-2)">本月支出</text>
+        <text x="66" y="62" textAnchor="middle" fontSize="11" fill="var(--ink-2)">{short}支出</text>
         <text x="66" y="79" textAnchor="middle" fontSize="14" fontWeight="600" fill="var(--ink)">{formatMoney(total)}</text>
       </svg>
-      <div className="legend">{legend.length ? legend : <span className="hint">本月暂无支出</span>}</div>
+      <div className="legend">{legend.length ? legend : <span className="hint">{short}暂无支出</span>}</div>
     </div>
   );
 }
 
-export function SixMonthBars({ entries }: { entries: Entry[] }) {
-  const now = new Date();
+export function TrendBars({ entries, period }: { entries: Entry[]; period: Period }) {
   const months: string[] = [];
-  for (let i = 5; i >= 0; i--) {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-    months.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+  if (period.view === 'year') {
+    for (let i = 1; i <= 12; i++) months.push(`${period.year}-${String(i).padStart(2, '0')}`);
+  } else {
+    const [y, m] = period.month.split('-').map(Number);
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(y, m - 1 - i, 1);
+      months.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`);
+    }
   }
   const stats = months.map((month) => {
     const rows = entries.filter((e) => monthKey(e.date) === month);
@@ -122,7 +135,7 @@ export function SixMonthBars({ entries }: { entries: Entry[] }) {
   return (
     <div className="bars">
       {stats.map((s) => (
-        <div className="bar-col" key={s.month}>
+        <div className={`bar-col${s.month === period.month ? ' focus' : ''}`} key={s.month}>
           <div className="bar-pair">
             <div className="bar o" style={{ height: `${(s.expense / max) * 100}%` }} title={`支出 ${formatMoney(s.expense)}`} />
             <div className="bar i" style={{ height: `${(s.income / max) * 100}%` }} title={`收入 ${formatMoney(s.income)}`} />
@@ -136,14 +149,14 @@ export function SixMonthBars({ entries }: { entries: Entry[] }) {
 
 export function CategoryRank({
   entries,
-  month,
+  period,
   customCategories,
 }: {
   entries: Entry[];
-  month: string;
+  period: Period;
   customCategories: CustomCategory[];
 }) {
-  const exp = entries.filter((e) => e.type === 'expense' && monthKey(e.date) === month);
+  const exp = entries.filter((e) => e.type === 'expense' && entryInPeriod(e.date, period));
   const map = new Map<string, number>();
   for (const e of exp) map.set(e.category, (map.get(e.category) ?? 0) + e.amountCents);
   const arr = [...map.entries()].sort((a, b) => b[1] - a[1]);
@@ -161,7 +174,7 @@ export function CategoryRank({
           <span className="vl num">{formatMoney(v)}</span>
         </div>
       ))}
-      {!arr.length && <div className="empty" style={{ padding: '12px 0' }}>本月暂无支出</div>}
+      {!arr.length && <div className="empty" style={{ padding: '12px 0' }}>{periodShort(period)}暂无支出</div>}
     </>
   );
 }

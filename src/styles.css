@@ -203,11 +203,86 @@ svg.i { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-widt
 .seg.three { grid-template-columns: repeat(3, 1fr); }
 .seg button { padding: 8px; border-radius: 9px; color: var(--ink-2); font-size: 13px; }
 .seg button.active { background: var(--surface); color: var(--ink); font-weight: 600; box-shadow: 0 1px 3px rgba(0, 0, 0, .06); }
-.chips { display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 6px; margin-bottom: 8px; scrollbar-width: none; -ms-overflow-style: none; }
-.chips::-webkit-scrollbar { display: none; }
-.chip { flex: 0 0 auto; border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 5px 12px; font-size: 12px; color: var(--ink-2); white-space: nowrap; }
-.chip.active { background: var(--brand-soft); border-color: var(--brand); color: var(--brand); font-weight: 550; }
-.chip.manage { border-style: dashed; }
+/* 年月分层时间头：年份大标题 / 月份轨道 / 日期分组头 */
+.phead {
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-md);
+  padding: 14px 16px 12px; margin-bottom: 14px; box-shadow: var(--shadow);
+}
+.phead-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.phead-year { display: flex; align-items: center; gap: 7px; }
+.phead-year .yr { font-size: 26px; font-weight: 700; letter-spacing: -.03em; line-height: 1; }
+.phead-year .unit { font-size: 13px; color: var(--ink-2); margin: -2px 4px 0 -3px; }
+.phead-year .arrow {
+  width: 30px; height: 30px; border-radius: 9px; border: 1px solid var(--line);
+  background: var(--surface-alt); color: var(--ink-2); font-size: 17px; line-height: 1;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.phead-year .today { padding: 4px 9px; border-radius: 8px; border: 1px solid var(--line); font-size: 11px; color: var(--brand); }
+.phead-seg { display: inline-flex; background: var(--surface-2); border-radius: 10px; padding: 3px; gap: 2px; }
+.phead-seg button { padding: 6px 12px; border-radius: 8px; font-size: 12px; color: var(--ink-2); white-space: nowrap; }
+.phead-seg button.active { background: var(--surface); color: var(--ink); font-weight: 650; box-shadow: 0 1px 3px rgba(0, 0, 0, .06); }
+.phead-sub { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 11px; color: var(--ink-2); margin-top: 10px; }
+.phead-sub b { color: var(--ink); font-weight: 650; }
+
+/* 横排轨道：移动端直接手指拖动，桌面端两侧悬浮翻页按钮 */
+.rail-wrap { position: relative; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.rail-wrap.plain { margin-top: 0; padding-top: 0; border-top: 0; margin-bottom: 10px; }
+.rail-clip { overflow: hidden; }
+/* 底部多留 18px 给原生滚动条，由 .rail-clip 裁掉：任何浏览器都看不到黑条，同时保留原生触摸拖动 */
+.rail {
+  display: flex; gap: 4px; overflow-x: auto; scroll-behavior: smooth;
+  scrollbar-width: none; -ms-overflow-style: none; -webkit-overflow-scrolling: touch;
+  padding: 2px 4px 18px; margin-bottom: -14px;
+}
+.rail::-webkit-scrollbar { height: 0; width: 0; display: none; }
+.rail-item {
+  flex: 0 0 auto; position: relative; border: 0; background: transparent;
+  color: var(--ink-2); border-radius: 10px; font-size: 12px; white-space: nowrap;
+  transition: background .16s, color .16s;
+}
+.rail-item.active { background: var(--brand-soft); color: var(--brand); font-weight: 650; }
+.rail-item.active::after {
+  content: ''; position: absolute; left: 50%; bottom: 2px; transform: translateX(-50%);
+  width: 16px; height: 2px; border-radius: 2px; background: var(--brand);
+}
+.rail-month { width: 44px; height: 34px; padding: 0; }
+.rail-chip { display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 12px; }
+.rail-chip .cdot { width: 6px; height: 6px; border-radius: 50%; flex: 0 0 auto; }
+.rail-item.manage { border: 1px dashed var(--line); color: var(--ink-2); font-weight: 400; }
+.rail-item.manage::after { display: none; }
+.today-dot { position: absolute; top: 5px; right: 5px; width: 4px; height: 4px; border-radius: 50%; background: var(--brand); }
+.rail-nav {
+  display: none; position: absolute; top: 50%; transform: translateY(-50%); z-index: 3;
+  width: 28px; height: 28px; border-radius: 50%; border: 1px solid var(--line);
+  background: var(--surface); color: var(--ink-2); box-shadow: 0 2px 10px rgba(0, 0, 0, .12);
+  font-size: 17px; line-height: 1; align-items: center; justify-content: center;
+  opacity: 0; transition: opacity .16s;
+}
+.rail-wrap:hover .rail-nav, .rail-nav:focus-visible { opacity: 1; }
+.rail-nav.prev { left: -12px; }
+.rail-nav.next { right: -12px; }
+.rail-nav:disabled { opacity: 0 !important; pointer-events: none; }
+
+.year-table { display: flex; flex-direction: column; }
+.year-row {
+  display: grid; grid-template-columns: 64px 1fr 1fr 1fr; align-items: center; gap: 8px;
+  padding: 10px 8px; border-bottom: 1px solid var(--line); font-size: 12px; cursor: pointer; text-align: left;
+}
+.year-row:last-child { border-bottom: none; }
+.year-row:hover { background: var(--surface-alt); }
+.year-row .m { font-weight: 650; font-size: 13px; white-space: nowrap; }
+.year-row .num { text-align: right; }
+.year-row .out { color: var(--expense); }
+.year-row .in { color: var(--brand); }
+.year-row .bal { color: var(--ink-2); }
+.year-row.now { background: var(--brand-soft); border-radius: 8px; }
+.period-summary {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 11px;
+  color: var(--ink-2); padding: 8px 12px; background: var(--surface-alt);
+  border-radius: 10px; margin-bottom: 10px;
+}
+.period-summary b { color: var(--ink); font-weight: 650; }
+.bar-col.focus .m { color: var(--brand); font-weight: 700; }
 
 .bars { display: flex; align-items: flex-end; gap: 10px; height: 170px; padding-top: 8px; }
 .bar-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; height: 100%; justify-content: flex-end; }
@@ -332,7 +407,6 @@ svg.i { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-widt
   }
   .fab svg { width: 26px; height: 26px; stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round; pointer-events: none; }
   .fab.dragging { transform: scale(1.08); box-shadow: 0 16px 32px rgba(61, 90, 166, .42); cursor: grabbing; }
-  .chips { padding-bottom: 2px; }
   /* 不改变布局位置：让右侧操作按钮在层级上高于悬浮加号，重叠时仍可点击 */
   .card-h > button, .settings-row > button, .due-banner > button { position: relative; z-index: 36; }
   /* 其他两列表单窄屏改单列；日期+标签保持一行，日期占更宽比例以容纳 iOS 原生日期控件 */
@@ -367,7 +441,7 @@ svg.i { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-widt
   .grid.two { grid-template-columns: 1.25fr 1fr; }
   .quick-panel { display: block; }
   .tabbar, .fab { display: none; }
-  .chips { flex-wrap: wrap; overflow: visible; padding-bottom: 0; }
+  .rail-nav { display: flex; }
 }
 @container (min-width: 1100px) {
   .app { grid-template-columns: 224px 1fr; }

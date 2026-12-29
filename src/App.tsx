@@ -17,6 +17,7 @@ import {
   type BudgetItem,
   type CustomCategory,
   type Entry,
+  type Period,
   type Settings,
   type Subscription,
   type ThemeMode,
@@ -44,6 +45,7 @@ import CategoryManager from './components/CategoryManager';
 import BudgetPanel from './components/BudgetPanel';
 import DraggableFab from './components/DraggableFab';
 import Sheet from './components/Sheet';
+import PeriodHeader from './components/PeriodHeader';
 import {
   IconChart,
   IconDashboard,
@@ -89,6 +91,15 @@ export default function App() {
     pending: false,
   });
   const [view, setView] = useState<View>('dashboard');
+  const [period, setPeriod] = useState<Period>(() => {
+    const today = todayISO();
+    return {
+      view: 'month',
+      year: Number(today.slice(0, 4)),
+      month: today.slice(0, 7),
+    };
+  });
+  const periodLoaded = useRef(false);
   const [sheet, setSheet] = useState<SheetName>(null);
   const [persistent, setPersistent] = useState(false);
   const [conflictCount, setConflictCount] = useState(0);
@@ -122,6 +133,18 @@ export default function App() {
   useEffect(() => {
     document.documentElement.dataset.theme = uiPrefs.theme;
   }, [uiPrefs.theme]);
+
+  useEffect(() => {
+    if (periodLoaded.current) return;
+    periodLoaded.current = true;
+    if (!uiPrefs.periodView && !uiPrefs.periodYear && !uiPrefs.periodMonth) return;
+    const today = todayISO();
+    setPeriod({
+      view: uiPrefs.periodView === 'year' ? 'year' : 'month',
+      year: uiPrefs.periodYear || Number(today.slice(0, 4)),
+      month: /^\d{4}-\d{2}$/.test(uiPrefs.periodMonth ?? '') ? uiPrefs.periodMonth! : today.slice(0, 7),
+    });
+  }, [uiPrefs]);
 
   useEffect(() => {
     const unsubscribe = subscribeSync((next) => {
@@ -367,7 +390,10 @@ export default function App() {
     scheduleSync(300);
   }
 
-  const month = todayISO().slice(0, 7);
+  const today = todayISO();
+  const defaultEntryDate = period.view === 'month' && period.month !== today.slice(0, 7)
+    ? `${period.month}-01`
+    : today;
   const categories = allCategories(customCats);
   const expenseCategories = allCategories(customCats, 'expense');
   const activeCustom = customCats.filter((c) => c.deleted === 0);
@@ -385,6 +411,17 @@ export default function App() {
     setView(next);
     stageRef.current?.querySelector('.main')?.scrollTo({ top: 0 });
     window.scrollTo({ top: 0 });
+  }
+
+  function updatePeriod(next: Period) {
+    setPeriod(next);
+    void updateUi({ periodView: next.view, periodYear: next.year, periodMonth: next.month });
+  }
+
+  function pickMonth(month: string, goEntries = false) {
+    updatePeriod({ view: 'month', year: Number(month.slice(0, 4)), month });
+    if (goEntries) navigate('entries');
+    stageRef.current?.querySelector('.main')?.scrollTo({ top: 0 });
   }
 
   return (
@@ -417,7 +454,7 @@ export default function App() {
         <main className="main">
           <header className="topbar">
             <div>
-              <div className="kicker">{Number(month.slice(5))} 月 · {new Date().getDate()} 日</div>
+              <div className="kicker">{Number(today.slice(5, 7))} 月 · {Number(today.slice(8))} 日</div>
               <h1>{VIEW_TITLE[view]}</h1>
             </div>
             <div className="top-actions">
@@ -435,15 +472,20 @@ export default function App() {
             </div>
           </header>
 
+          {(view === 'dashboard' || view === 'entries' || view === 'stats') && (
+            <PeriodHeader period={period} entries={entries} onChange={updatePeriod} />
+          )}
+
           <section className={`view${view === 'dashboard' ? ' on' : ''}`}>
             <Dashboard
               entries={entries}
               subs={subs}
               customCategories={activeCustom}
               budgets={budgets}
-              month={month}
+              period={period}
               onNav={(v) => navigate(v as View)}
               onEditBudgets={() => setSheet('budgets')}
+              onPickMonth={(m) => pickMonth(m, true)}
             />
             <div className="card quick-panel">
               <div className="card-h">
@@ -455,6 +497,7 @@ export default function App() {
                 onSubmit={addEntry}
                 onCustomCategory={() => setSheet('categories')}
                 onSaved={() => showToast('已保存并自动备份')}
+                defaultDate={defaultEntryDate}
               />
             </div>
           </section>
@@ -463,8 +506,10 @@ export default function App() {
             <EntryList
               entries={entries}
               customCategories={activeCustom}
+              period={period}
               onDelete={(id) => void deleteEntry(id)}
               onManageCategories={() => setSheet('categories')}
+              onPickMonth={pickMonth}
             />
           </section>
 
@@ -488,7 +533,7 @@ export default function App() {
               entries={entries}
               customCategories={activeCustom}
               budgets={budgets}
-              month={month}
+              period={period}
               onEditBudgets={() => setSheet('budgets')}
             />
           </section>
@@ -578,6 +623,7 @@ export default function App() {
             onSubmit={addEntry}
             onCustomCategory={() => setSheet('categories')}
             onSaved={() => { setSheet(null); showToast('已保存并自动备份'); }}
+            defaultDate={defaultEntryDate}
           />
         )}
       </Sheet>
