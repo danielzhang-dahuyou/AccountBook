@@ -70,9 +70,12 @@ export function DonutChart({
   const map = new Map<string, number>();
   for (const e of exp) map.set(e.category, (map.get(e.category) ?? 0) + e.amountCents);
   const arr = [...map.entries()].sort((a, b) => b[1] - a[1]);
+  const radius = 48;
+  const circumference = 2 * Math.PI * radius;
   let offset = 0;
   const segs = arr.map(([cat, v]) => {
-    const len = total ? (v / total) * 100 : 0;
+    // stroke-dasharray 的单位是 SVG 用户坐标长度（圆周长 ≈ 301.59），不是百分比
+    const len = total ? (v / total) * circumference : 0;
     const c = categoryColor(cat, customCategories);
     const dashOffset = -offset;
     offset += len;
@@ -81,11 +84,11 @@ export function DonutChart({
         key={cat}
         cx="66"
         cy="66"
-        r="48"
+        r={radius}
         fill="none"
         stroke={c}
         strokeWidth="18"
-        strokeDasharray={`${len} ${100 - len}`}
+        strokeDasharray={`${len} ${Math.max(0, circumference - len)}`}
         strokeDashoffset={dashOffset}
         transform="rotate(-90 66 66)"
       />
