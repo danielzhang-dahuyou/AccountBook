@@ -110,7 +110,7 @@ export default function Dashboard({
               </div>
               {recent.length ? (
                 [...groups.entries()].map(([date, items]) => (
-                  <div key={date}>
+                  <div className="day-group" key={date}>
                     <div className="day-title"><span>{Number(date.slice(5, 7))}月{Number(date.slice(8))}日</span></div>
                     {items.map((e) => {
                       const c = categoryColor(e.category, customCategories);

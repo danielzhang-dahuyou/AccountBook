@@ -136,7 +136,7 @@ export default function EntryList({
           const expense = items.filter((e) => e.type === 'expense').reduce((s, e) => s + e.amountCents, 0);
           const income = items.filter((e) => e.type === 'income').reduce((s, e) => s + e.amountCents, 0);
           return (
-            <div key={date}>
+            <div className="day-group" key={date}>
               <div className="day-title">
                 <span>{dayLabel(date)}</span>
                 <span>
