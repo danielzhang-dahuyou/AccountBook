@@ -49,6 +49,12 @@ class LedgerDB extends Dexie {
           ),
         );
       });
+    this.version(4).upgrade(async (tx) => {
+      // 旧自定义分类没有 icon 字段，补默认星标保证向后兼容
+      await tx.table('categories').toCollection().modify((c: CustomCategory) => {
+        if (!c.icon) c.icon = 'star';
+      });
+    });
   }
 }
 

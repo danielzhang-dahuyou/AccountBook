@@ -15,6 +15,8 @@ import {
 } from '../types';
 import { BudgetBars, DonutChart } from './StatsBlocks';
 import YearMonthTable from './YearMonthTable';
+import CategoryIcon from './CategoryIcon';
+import { categoryIcon } from '../data/icons';
 
 interface Props {
   entries: Entry[];
@@ -117,7 +119,7 @@ export default function Dashboard({
                       return (
                         <div className="entry" key={e.id}>
                           <div className="cat-ico" style={{ background: `${c}1f`, color: c }}>
-                            {e.category.slice(0, 1)}
+                            <CategoryIcon name={categoryIcon(e.category, customCategories)} />
                           </div>
                           <div className="body">
                             <div className="title">{e.category}{e.note ? ` · ${e.note}` : ''}</div>

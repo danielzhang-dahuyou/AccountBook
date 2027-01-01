@@ -4,9 +4,9 @@ import {
   cycleLabel,
   cycleMonths,
   daysBetween,
+  evalAmountExpr,
   formatMoney,
   monthKey,
-  parseYuanToCents,
   subEnded,
   todayISO,
   type CustomCategory,
@@ -16,6 +16,8 @@ import {
 } from '../types';
 import Sheet from './Sheet';
 import DateField from './DateField';
+import CategoryIcon from './CategoryIcon';
+import { categoryIcon } from '../data/icons';
 
 export interface SubDraft {
   name: string;
@@ -95,13 +97,13 @@ export default function SubscriptionPanel(props: Props) {
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    const cents = parseYuanToCents(amount);
+    const parsed = evalAmountExpr(amount);
     if (!name.trim()) {
       setError('请输入订阅名称');
       return;
     }
-    if (cents === null) {
-      setError('请输入大于 0 的金额，最多两位小数');
+    if (!parsed.ok) {
+      setError(parsed.error);
       return;
     }
     const dueDate = nextDue || today;
@@ -114,7 +116,7 @@ export default function SubscriptionPanel(props: Props) {
     try {
       const draft: SubDraft = {
         name: name.trim(),
-        amountCents: cents,
+        amountCents: parsed.cents,
         cycle,
         category,
         nextDue: dueDate,
@@ -189,7 +191,9 @@ export default function SubscriptionPanel(props: Props) {
             return (
               <div className={`sub-card${s.active && !ended ? '' : ' paused'}`} key={s.id}>
                 <div className="sub-top">
-                  <div className="sub-ico" style={{ background: `${c}1f`, color: c }}>{s.name.slice(0, 1)}</div>
+                  <div className="sub-ico" style={{ background: `${c}1f`, color: c }}>
+                    <CategoryIcon name={categoryIcon(s.category, customCategories)} />
+                  </div>
                   <div className="nm">{s.name}</div>
                   <div className="amt num">{formatMoney(s.amountCents)}</div>
                 </div>
@@ -243,7 +247,7 @@ export default function SubscriptionPanel(props: Props) {
           <div className="row">
             <div className="field">
               <label htmlFor="sub-amount">金额（元）</label>
-              <input id="sub-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="25.00" />
+              <input id="sub-amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="25.00 或 15+10" />
             </div>
             <div className="field">
               <label htmlFor="sub-cycle">扣费周期</label>

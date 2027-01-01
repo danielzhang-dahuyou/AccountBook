@@ -1,18 +1,34 @@
 import { useState } from 'react';
+import CategoryIcon from './CategoryIcon';
+import {
+  DEFAULT_CATEGORY_ICON,
+  ICON_CHOICES,
+  iconLabel,
+} from '../data/icons';
 import { CATEGORY_PALETTE, categoryColor, type CustomCategory } from '../types';
 
 interface Props {
   custom: CustomCategory[];
-  onCreate: (name: string, color: string) => Promise<void>;
+  onCreate: (name: string, color: string, icon: string) => Promise<void>;
   onRename: (oldName: string, newName: string) => Promise<void>;
   onDelete: (name: string) => Promise<void>;
+  onIconChange: (name: string, icon: string) => Promise<void>;
   onClose: () => void;
 }
 
-export default function CategoryManager({ custom, onCreate, onRename, onDelete, onClose }: Props) {
+export default function CategoryManager({
+  custom,
+  onCreate,
+  onRename,
+  onDelete,
+  onIconChange,
+  onClose,
+}: Props) {
   const [mode, setMode] = useState<'manage' | 'create'>('manage');
   const [name, setName] = useState('');
   const [color, setColor] = useState<string>(CATEGORY_PALETTE[3]);
+  const [icon, setIcon] = useState<string>(DEFAULT_CATEGORY_ICON);
+  const [editingIconCat, setEditingIconCat] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -25,8 +41,9 @@ export default function CategoryManager({ custom, onCreate, onRename, onDelete, 
     setBusy(true);
     setError('');
     try {
-      await onCreate(trimmed, color);
+      await onCreate(trimmed, color, icon);
       setName('');
+      setIcon(DEFAULT_CATEGORY_ICON);
       setMode('manage');
     } catch (err) {
       setError(err instanceof Error ? err.message : '创建失败');
@@ -45,6 +62,32 @@ export default function CategoryManager({ custom, onCreate, onRename, onDelete, 
     }
   }
 
+  async function handleIconChange(catName: string, nextIcon: string) {
+    try {
+      await onIconChange(catName, nextIcon);
+      setEditingIconCat(null);
+    } catch (err) {
+      window.alert(err instanceof Error ? err.message : '更换图标失败');
+    }
+  }
+
+  const iconPicker = (selected: string, onPick: (key: string) => void) => (
+    <div className="icon-grid">
+      {ICON_CHOICES.map((key) => (
+        <button
+          key={key}
+          type="button"
+          className={`icon-opt${selected === key ? ' active' : ''}`}
+          title={iconLabel(key)}
+          aria-label={`图标：${iconLabel(key)}`}
+          onClick={() => onPick(key)}
+        >
+          <CategoryIcon name={key} />
+        </button>
+      ))}
+    </div>
+  );
+
   if (mode === 'create') {
     return (
       <>
@@ -58,6 +101,10 @@ export default function CategoryManager({ custom, onCreate, onRename, onDelete, 
             onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter') void handleCreate(); }}
           />
+        </div>
+        <div className="field">
+          <label>图标</label>
+          {iconPicker(icon, setIcon)}
         </div>
         <div className="field">
           <label>标识色</label>
@@ -92,6 +139,8 @@ export default function CategoryManager({ custom, onCreate, onRename, onDelete, 
           <CategoryRow
             key={c.name}
             category={c}
+            editing={editingIconCat === c.name}
+            onToggleIcon={() => setEditingIconCat((prev) => (prev === c.name ? null : c.name))}
             onRename={handleRename}
             onDelete={onDelete}
           />
@@ -99,15 +148,24 @@ export default function CategoryManager({ custom, onCreate, onRename, onDelete, 
       ) : (
         <p className="hint" style={{ padding: '18px 0', textAlign: 'center' }}>还没有自定义分类，点击下方新建</p>
       )}
+      {editingIconCat && (
+        <div className="icon-edit-panel">
+          <div className="icon-edit-title">为「{editingIconCat}」选择图标</div>
+          {iconPicker(
+            custom.find((c) => c.name === editingIconCat)?.icon || DEFAULT_CATEGORY_ICON,
+            (key) => void handleIconChange(editingIconCat, key),
+          )}
+        </div>
+      )}
       <button
         type="button"
         className="btn primary"
         style={{ width: '100%', padding: 12, marginTop: 12 }}
-        onClick={() => setMode('create')}
+        onClick={() => { setEditingIconCat(null); setMode('create'); }}
       >
         ＋ 新建分类
       </button>
-      <p className="hint">自定义分类支出与收入通用；删除分类不会改动已记录的历史账单。点「完成」返回。</p>
+      <p className="hint">点左侧图标可随时更换；自定义分类支出与收入通用，删除分类不会改动已记录的历史账单。点「完成」返回。</p>
       <button type="button" className="btn ghost" style={{ width: '100%', marginTop: 10 }} onClick={onClose}>
         完成
       </button>
@@ -117,10 +175,14 @@ export default function CategoryManager({ custom, onCreate, onRename, onDelete, 
 
 function CategoryRow({
   category,
+  editing,
+  onToggleIcon,
   onRename,
   onDelete,
 }: {
   category: CustomCategory;
+  editing: boolean;
+  onToggleIcon: () => void;
   onRename: (oldName: string, next: string) => Promise<void>;
   onDelete: (name: string) => Promise<void>;
 }) {
@@ -128,9 +190,16 @@ function CategoryRow({
   const c = categoryColor(category.name, [category]);
   return (
     <div className="cat-manage-row">
-      <span className="cat-ico" style={{ width: 32, height: 32, background: `${c}1f`, color: c }}>
-        {category.name.slice(0, 1)}
-      </span>
+      <button
+        type="button"
+        className={`cat-ico editable${editing ? ' active' : ''}`}
+        style={{ width: 32, height: 32, background: `${c}1f`, color: c }}
+        title="点击更换图标"
+        aria-label={`更换「${category.name}」的图标`}
+        onClick={onToggleIcon}
+      >
+        <CategoryIcon name={category.icon || DEFAULT_CATEGORY_ICON} />
+      </button>
       <input
         value={value}
         maxLength={6}

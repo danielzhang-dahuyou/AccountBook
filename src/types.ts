@@ -50,6 +50,8 @@ export interface Entry {
 export interface CustomCategory {
   name: string;
   color: string;
+  /** 图标 key，缺省兼容旧数据（显示默认星标） */
+  icon?: string;
   updatedAt: number;
   deleted: 0 | 1;
 }
@@ -212,10 +214,90 @@ export function formatMoney(cents: number): string {
   return `${sign}¥${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, '0')}`;
 }
 
+export type AmountParseResult =
+  | { ok: true; cents: number; hasOp: boolean }
+  | { ok: false; empty?: boolean; error: string };
+
+/**
+ * 金额算式求值：支持 + − × ÷ 与括号，按标准优先级，结果为整数分。
+ * 用递归下降解析而非 eval，仅放行数字与运算符，防止任意代码执行。
+ */
+export function evalAmountExpr(raw: string): AmountParseResult {
+  const s = raw
+    .trim()
+    .replace(/[¥￥,\s]/g, '')
+    .replace(/×/g, '*')
+    .replace(/÷/g, '/')
+    .replace(/＋/g, '+')
+    .replace(/[－—]/g, '-');
+  if (!s) return { ok: false, empty: true, error: '请输入金额' };
+  if (s.length > 60 || !/^[0-9+\-*/().]+$/.test(s)) {
+    return { ok: false, error: '只能输入数字与 + − × ÷ ( )' };
+  }
+  if (/[+\-*/]{2}|[+\-*/]\)|\(\)/.test(s)) {
+    return { ok: false, error: '请检查运算符是否完整' };
+  }
+  let i = 0;
+  try {
+    const num = (): number => {
+      const start = i;
+      let dots = 0;
+      while (i < s.length && /[0-9.]/.test(s[i])) {
+        if (s[i] === '.' && ++dots > 1) throw new Error('小数点过多');
+        i++;
+      }
+      const token = s.slice(start, i);
+      if (!token || token === '.' || !/^\d+(\.\d+)?$/.test(token)) {
+        throw new Error('数字格式有误');
+      }
+      return Number(token);
+    };
+    const factor = (): number => {
+      if (s[i] === '+') { i++; return factor(); }
+      if (s[i] === '-') { i++; return -factor(); }
+      if (s[i] === '(') {
+        i++;
+        const v = expr();
+        if (s[i] !== ')') throw new Error('括号未闭合');
+        i++;
+        return v;
+      }
+      return num();
+    };
+    const term = (): number => {
+      let v = factor();
+      while (s[i] === '*' || s[i] === '/') {
+        const op = s[i++];
+        const r = factor();
+        if (op === '/') {
+          if (r === 0) throw new Error('不能除以 0');
+          v /= r;
+        } else {
+          v *= r;
+        }
+      }
+      return v;
+    };
+    const expr = (): number => {
+      let v = term();
+      while (s[i] === '+' || s[i] === '-') {
+        const op = s[i++];
+        const r = term();
+        v = op === '+' ? v + r : v - r;
+      }
+      return v;
+    };
+    const v = expr();
+    if (i !== s.length || !Number.isFinite(v)) throw new Error('算式格式有误');
+    const cents = Math.round(v * 100);
+    if (!Number.isSafeInteger(cents) || cents <= 0) throw new Error('金额必须大于 0');
+    return { ok: true, cents, hasOp: /[+\-*/]/.test(s) };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : '算式格式有误' };
+  }
+}
+
 export function parseYuanToCents(input: string): number | null {
-  const text = input.trim().replace(/[¥￥,\s]/g, '');
-  if (!/^\d+(\.\d{1,2})?$/.test(text)) return null;
-  const [yuan, frac = ''] = text.split('.');
-  const cents = Number(yuan) * 100 + Number(frac.padEnd(2, '0'));
-  return Number.isSafeInteger(cents) && cents > 0 ? cents : null;
+  const result = evalAmountExpr(input);
+  return result.ok ? result.cents : null;
 }

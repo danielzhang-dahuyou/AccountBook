@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import CategoryIcon from './CategoryIcon';
 
 export interface RailItem {
   key: string;
@@ -6,6 +7,7 @@ export interface RailItem {
   active: boolean;
   dot?: boolean;
   color?: string;
+  icon?: string;
 }
 
 interface Props {
@@ -99,7 +101,13 @@ export default function Rail({
               className={`rail-item rail-${variant}${it.active ? ' active' : ''}`}
               onClick={() => onSelect(it.key)}
             >
-              {it.color && <span className="cdot" style={{ background: it.color }} />}
+              {it.icon ? (
+                <span className="rail-ico" style={{ color: it.color }}>
+                  <CategoryIcon name={it.icon} />
+                </span>
+              ) : (
+                it.color && <span className="cdot" style={{ background: it.color }} />
+              )}
               {it.label}
               {it.dot && <span className="today-dot" />}
             </button>

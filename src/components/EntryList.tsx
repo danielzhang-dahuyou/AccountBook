@@ -11,6 +11,8 @@ import {
 } from '../types';
 import Rail, { type RailItem } from './Rail';
 import YearMonthTable from './YearMonthTable';
+import CategoryIcon from './CategoryIcon';
+import { categoryIcon } from '../data/icons';
 
 const WEEKDAYS = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
 
@@ -64,6 +66,7 @@ export default function EntryList({
       label: c,
       active: filterCat === c,
       color: categoryColor(c, customCategories),
+      icon: categoryIcon(c, customCategories),
     })),
   ];
 
@@ -150,7 +153,7 @@ export default function EntryList({
                 return (
                   <div className="entry" key={entry.id}>
                     <div className="cat-ico" style={{ background: `${c}1f`, color: c }}>
-                      {entry.category.slice(0, 1)}
+                      <CategoryIcon name={categoryIcon(entry.category, customCategories)} />
                     </div>
                     <div className="body">
                       <div className="title">{entry.category}{entry.note ? ` · ${entry.note}` : ''}</div>

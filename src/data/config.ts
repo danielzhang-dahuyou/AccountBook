@@ -1,3 +1,4 @@
+import { DEFAULT_CATEGORY_ICON } from './icons';
 import type { BudgetItem, CustomCategory, LedgerConfig, Subscription, SubCycle } from '../types';
 
 const CYCLES: SubCycle[] = ['month', 'quarter', 'year'];
@@ -30,7 +31,11 @@ export function parseConfig(text: string): LedgerConfig {
               typeof c.color === 'string' &&
               typeof c.updatedAt === 'number',
           )
-          .map((c) => ({ ...c, deleted: c.deleted === 1 ? 1 : 0 }))
+          .map((c) => ({
+            ...c,
+            icon: c.icon || DEFAULT_CATEGORY_ICON,
+            deleted: c.deleted === 1 ? 1 : 0,
+          }))
       : [];
     const subscriptions: Subscription[] = Array.isArray(raw.subscriptions)
       ? raw.subscriptions

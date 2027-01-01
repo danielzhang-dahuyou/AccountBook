@@ -200,14 +200,14 @@ export default function App() {
     scheduleSync();
   }
 
-  async function createCategory(name: string, color: string) {
+  async function createCategory(name: string, color: string, icon: string) {
     const trimmed = name.trim().slice(0, 6);
     if (!trimmed) throw new Error('请输入分类名称');
     const base: string[] = [...EXPENSE_CATEGORIES, ...INCOME_CATEGORIES];
     if (base.includes(trimmed) || customCats.some((c) => c.name === trimmed && c.deleted === 0)) {
       throw new Error('已有同名分类');
     }
-    await db.categories.put({ name: trimmed, color, updatedAt: Date.now(), deleted: 0 });
+    await db.categories.put({ name: trimmed, color, icon, updatedAt: Date.now(), deleted: 0 });
     await refresh();
     scheduleSync(600);
     showToast(`已创建分类「${trimmed}」`);
@@ -225,8 +225,16 @@ export default function App() {
     const now = Date.now();
     await db.categories.bulkPut([
       { ...prev, deleted: 1, updatedAt: now },
-      { name: trimmed, color: prev.color, updatedAt: now, deleted: 0 },
+      { ...prev, name: trimmed, updatedAt: now, deleted: 0 },
     ]);
+    await refresh();
+    scheduleSync(600);
+  }
+
+  async function updateCategoryIcon(name: string, icon: string) {
+    const prev = customCats.find((c) => c.name === name);
+    if (!prev || prev.icon === icon) return;
+    await db.categories.put({ ...prev, icon, updatedAt: Date.now() });
     await refresh();
     scheduleSync(600);
   }
@@ -608,6 +616,7 @@ export default function App() {
             onCreate={createCategory}
             onRename={renameCategory}
             onDelete={deleteCategory}
+            onIconChange={updateCategoryIcon}
             onClose={() => setSheet(null)}
           />
         ) : sheet === 'budgets' ? (
